@@ -3,14 +3,15 @@
 const Body=(()=>{
 const N=256,K=17,LS=5,RS=6,LE=7,RE=8,LW=9,RW=10,LH=11,RH=12,LK=13,RK=14;
 const cl=(v,a,b)=>v<a?a:v>b?b:v,ss=(a,b,x)=>{x=cl((x-a)/(b-a),0,1);return x*x*(3-2*x);};
-let tf,model,loading=null;const cc=document.createElement('canvas');cc.width=cc.height=N;const cx=cc.getContext('2d',{willReadFrequently:true});
+let tf,model,segm,loading=null;const cc=document.createElement('canvas');cc.width=cc.height=N;const cx=cc.getContext('2d',{willReadFrequently:true});
 
 /* ---------- Detector ---------- */
 function load(prog){
   if(!loading)loading=(async()=>{
     tf=await import('./pose/tfjs.esm.js');await tf.setBackend('webgl');await tf.ready();
     model=await tf.loadGraphModel('pose/movenet-thunder.json',{onProgress:f=>prog&&prog(f)});
-    tf.tidy(()=>model.execute(tf.zeros([1,N,N,3],'int32')));
+    segm=await tf.loadGraphModel('pose/selfie.json');
+    tf.tidy(()=>{model.execute(tf.zeros([1,N,N,3],'int32'));segm.execute(tf.zeros([1,N,N,3]));});
   })().catch(e=>{loading=null;throw e;});
   return loading;
 }
@@ -20,12 +21,27 @@ async function infer(src,W,H,box){
   const r=tf.tidy(()=>model.execute(tf.cast(tf.expandDims(tf.browser.fromPixels(cc)),'int32'))),d=await r.data();r.dispose();
   const o=new Float32Array(K*3);for(let i=0;i<K;i++){o[i*3]=d[i*3+1]*b.s+b.x;o[i*3+1]=d[i*3]*b.s+b.y;o[i*3+2]=d[i*3+2];}return o;
 }
+/* silueta de la persona, con ropa, en un recorte cuadrado a su alrededor */
+const mc=document.createElement('canvas');mc.width=mc.height=N;const mcx=mc.getContext('2d',{willReadFrequently:true});let mid=0;
+async function shape(src,W,H,k,small){
+  const b=boxOf(k,W,H);if(!b||!segm)return null;const q=N/b.s;mcx.fillStyle='#000';mcx.fillRect(0,0,N,N);mcx.drawImage(src,-b.x*q,-b.y*q,W*q,H*q);
+  const r=tf.tidy(()=>segm.execute(tf.div(tf.expandDims(tf.cast(tf.browser.fromPixels(mc),'float32')),255))),d=await r.data();r.dispose();
+  const st=small?2:1,n=N/st,o=new Uint8Array(n*n);for(let y=0;y<n;y++)for(let x=0;x<n;x++)o[y*n+x]=Math.max(0,Math.min(255,d[y*st*N+x*st]*255));return {m:o,n,x:b.x,y:b.y,s:b.s,id:++mid};
+}
 const good=k=>k&&(k[LS*3+2]+k[RS*3+2]+Math.max(k[LH*3+2],k[RH*3+2]))/3>.28;
 /* recorta alrededor de la persona: el modelo ve el cuerpo más grande y acierta mejor */
 function boxOf(k,W,H){
   let a=1e9,b=1e9,c=-1e9,d=-1e9,n=0;for(let i=0;i<K;i++)if(k[i*3+2]>.25){a=Math.min(a,k[i*3]);c=Math.max(c,k[i*3]);b=Math.min(b,k[i*3+1]);d=Math.max(d,k[i*3+1]);n++;}
   if(n<5)return null;const s=Math.min(Math.max(W,H),Math.max(c-a,d-b)*1.4);return {x:(a+c)/2-s/2,y:(b+d)/2-s/2,s};
 }
+async function choose(src,W,H){
+  const M=Math.max(W,H),m=Math.min(W,H),B=[null];for(const f of [0,.5,1])B.push(W>H?{x:(W-m)*f,y:0,s:m}:{x:0,y:(H-m)*f,s:m});let best=null,bs=0;
+  for(const b of B){let k=await infer(src,W,H,b);if(!good(k))continue;const z=boxOf(k,W,H);if(z)k=await infer(src,W,H,z);if(!good(k))continue;const f=raw(k,.68);if(!f)continue;
+    const s=f.conf*Math.pow(f.L/M,.8)*(1-.5*Math.min(1,Math.hypot(f.S.x-W/2,(f.S.y-H/2)*.5)/(M/2)));if(s>bs){bs=s;best=k;}}
+  return best||infer(src,W,H,null);
+}
+/* ¿es la misma persona que hace un instante? */
+function same(a,b,dt){const p=raw(a,.68),q=raw(b,.68);if(!p||!q)return true;const L=Math.max(p.L,q.L),j=Math.hypot(p.H.x-q.H.x,p.H.y-q.H.y)/L,z=p.L/q.L,m=Math.min(1,dt/.4);return j<.35+.6*m&&z<1.3+.4*m&&z>1/(1.3+.4*m);}
 async function detect(src,W,H,prev){
   let box=good(prev)?boxOf(prev,W,H):null,k=await infer(src,W,H,box);
   if(!box&&good(k)){box=boxOf(k,W,H);if(box)k=await infer(src,W,H,box);}else if(box&&!good(k))k=await infer(src,W,H,null);
@@ -76,7 +92,7 @@ function anchor(){
 
 /* ---------- Recorrido completo del vídeo ---------- */
 let T=null,run=0,ver=0,live=null;
-const fresh=(W,H,D)=>({W,H,D,t:[],k:[],g:[],o:[],s:null,R0:.68,done:false,frac:0,gw:0,gh:0,q:1});
+const fresh=(W,H,D)=>({W,H,D,t:[],k:[],g:[],o:[],m:[],s:null,R0:.68,done:false,frac:0,gw:0,gh:0,q:1});
 async function analyse(url,W,H,D,on){
   const me=++run;T=fresh(W,H,D);live=null;ver++;E.clear();pyr.clear();
   await load(f=>on('load',f));if(me!==run)return;
@@ -85,13 +101,18 @@ async function analyse(url,W,H,D,on){
   const v=document.createElement('video');v.muted=true;v.playsInline=true;v.setAttribute('playsinline','');v.preload='auto';v.src=url;
   v.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none';document.body.append(v);
   const wait=(e,ms)=>new Promise(r=>{const f=()=>{clearTimeout(t);v.removeEventListener(e,f);r();},t=setTimeout(f,ms);v.addEventListener(e,f);});
-  const step=1/fps;let prev=null;
+  const step=1/fps;let prev=null,pt=0;
   const sq=Math.min(1,960/Math.max(W,H)),sc=document.createElement('canvas');sc.width=Math.round(W*sq);sc.height=Math.round(H*sq);const sx=sc.getContext('2d');
   const take=async mt=>{
     sx.drawImage(v,0,0,sc.width,sc.height);gx.drawImage(sc,0,0,T.gw,T.gh);const d=gx.getImageData(0,0,T.gw,T.gh).data,g=new Uint8Array(T.gw*T.gh);for(let i=0;i<g.length;i++)g[i]=(d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8;
-    const k=await detect(sc,W,H,prev);if(me!==run)return false;prev=k;const an=outline(d,T.gw,T.gh,q,k);
+    let k=prev?await detect(sc,W,H,prev):await choose(sc,W,H);if(me!==run)return false;
+    if(prev&&good(k)&&good(prev)&&!same(prev,k,mt-pt)&&mt-pt<.7){ // se ha cruzado alguien: insiste donde estaba la persona
+      const b=boxOf(prev,W,H),k2=b?await infer(sc,W,H,{x:b.x+b.s*.1,y:b.y+b.s*.1,s:b.s*.8}):null;if(me!==run)return false;
+      if(k2&&good(k2)&&same(prev,k2,mt-pt)){k=k2;prev=k;pt=mt;}else k=k.map((v,i)=>i%3===2?0:prev[i]);
+    }else if(good(k)||!prev){prev=k;pt=mt;}
+    const M=good(k)?await shape(sc,W,H,k,fps*D>700):null;if(me!==run)return false;const an=outline(d,T.gw,T.gh,q,k);
     const n=T.t.length;if(n&&mt<=T.t[n-1]+1e-3)return true;
-    T.t.push(mt);T.k.push(k);T.g.push(g);T.o.push(an);T.frac=mt/D;if(T.t.length%(T.t.length>96?24:8)===0||T.t.length===2){smooth();on('run',T.frac);}return true;
+    T.t.push(mt);T.k.push(k);T.g.push(g);T.o.push(an);T.m.push(M);T.frac=mt/D;if(T.t.length%(T.t.length>96?24:8)===0||T.t.length===2){smooth();on('run',T.frac);}return true;
   };
   try{
     if(v.readyState<2)await wait('loadeddata',6000);
@@ -288,6 +309,12 @@ async function refine(j,mine){
   return o;
 }
 let jobs=[];
+/* siluetas anterior y posterior al instante t */
+function mask(t){
+  if(!covers(t))return live&&live.M&&Math.abs(live.t-t)<.3?{a:live.M,b:live.M,u:0}:null;
+  const a=T.t,n=a.length;let l=0,h=n-1;if(t<=a[0])h=0;else if(t>=a[n-1])l=h;else while(h-l>1){const m=(l+h)>>1;if(a[m]<=t)l=m;else h=m;}
+  const p=T.m[l]||T.m[h],q=T.m[h]||T.m[l];return p?{a:p,b:q,u:h===l?0:(t-a[l])/(a[h]-a[l])}:null;
+}
 /* pide el ajuste fino de una lista de ediciones; se cancela y repite solo lo que cambie */
 function polish(list){jobs=list;if(!busy)pump();}
 async function pump(){
@@ -299,7 +326,7 @@ async function pump(){
 }
 const pending=()=>!!T&&T.done&&jobs.some(j=>!E.has(sig(j)));
 const lc=document.createElement('canvas');
-async function look(src,W,H,t){await load();const z=Math.min(1,960/Math.max(W,H));lc.width=Math.round(W*z);lc.height=Math.round(H*z);lc.getContext('2d').drawImage(src,0,0,lc.width,lc.height);const k=await detect(lc,W,H,live&&live.k);if(good(k)){live={t,k,p:live&&live.t<t?{t:live.t,k:live.k}:null};ver++;}else if(live){live=null;ver++;}return !!live;}
-return {load,analyse,job:j=>j,get ready(){return !!model;},look,frame,where,nearest,arms,bones,fwd,inv,polish,pending,covers,seg,kps,
+async function look(src,W,H,t){await load();const z=Math.min(1,960/Math.max(W,H));lc.width=Math.round(W*z);lc.height=Math.round(H*z);lc.getContext('2d').drawImage(src,0,0,lc.width,lc.height);const k=await detect(lc,W,H,live&&live.k);const M=good(k)?await shape(lc,W,H,k,false):null;if(good(k)){live={t,k,M,p:live&&live.t<t?{t:live.t,k:live.k}:null};ver++;}else if(live){live=null;ver++;}return !!live;}
+return {load,analyse,job:j=>j,get ready(){return !!model;},look,frame,where,nearest,arms,bones,mask,fwd,inv,polish,pending,covers,seg,kps,
   get done(){return !!T&&T.done;},get frac(){return T?T.frac:0;},get version(){return ver;},get found(){return !!T&&T.k.some(good);},get T(){return T;},stop(){run++;T=null;live=null;ver++;jobs=[];E.clear();pyr.clear();}};
 })();

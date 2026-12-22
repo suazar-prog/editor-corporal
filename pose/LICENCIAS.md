@@ -1,2 +1,3 @@
 - `movenet-thunder.*`: MoveNet SinglePose Thunder v4, de Google (Apache 2.0). Conversión a TensorFlow.js de https://github.com/vladmandic/human-models (MIT, © Vladimir Mandic).
+- `selfie.*`: MediaPipe Selfie Segmentation, de Google (Apache 2.0). Conversión de PINTO_model_zoo (MIT) y https://github.com/vladmandic/human-models (MIT).
 - `tfjs.esm.js`: TensorFlow.js 4.22, de Google (Apache 2.0). Empaquetado de https://github.com/vladmandic/human (MIT, © Vladimir Mandic).

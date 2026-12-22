@@ -203,7 +203,7 @@ const BUILD={
   }
   const n=S.items.some(i=>i.kind==='warp');
   P.append(el('h2','ttl','Forma'),el('p','','Dibuja una zona sobre tu cuerpo y ensánchala, afínala o alárgala.'),
-    el('div','row',btn('Nueva zona',newZone,'pill'+(tool==='new'?' on':' go'),'plus'),btn('Cuerpo entero',()=>{bodyView=true;beginEdit();refresh();},'pill','body')));
+    el('div','row',btn('Nueva zona',newZone,'pill'+(tool==='new'?' on':' go'),'plus'),btn('Cuerpo entero',()=>{bodyView=true;beginEdit();const F=Body.frame(curT());if(F&&S.recog===3){let n=0;for(const v of [.3,.45,.6]){const g=Body.fwd(F,'T',{u:0,v,r:.1,q:.1,a:0},0);if(skinHere({x:g.cx,y:g.cy}))n++;}if(n<2)dress();}refresh();},'pill','body')));
   if(n)P.append(...applied('warp'));
  },
  muscle(P){
@@ -225,9 +225,9 @@ const BUILD={
   params(P,'brush',[{key:'size',label:'Grosor',hint:'Amplía con dos dedos para trazar con precisión',keep:1,min:4,max:70,...bind(()=>brush,'size')},{key:'power',label:'Intensidad',hint:'La sombra marca el surco; la luz, el músculo de al lado',keep:1,min:5,max:100,...bind(()=>brush,'power')},{...pLight(),keep:0,label:'Luz'}].slice(0,2));
  },
  body(P){
-  const g=el('div','seg');[[3,'Piel'],[1,'Colores'],[0,'Nada']].forEach(([k,t])=>g.append(btn(t,()=>{S.recog=k;setTool('none');commit();refresh();},S.recog===k?'on':'')));
+  const g=el('div','seg');[[3,'Piel'],[4,'Silueta'],[1,'Colores'],[0,'Nada']].forEach(([k,t])=>g.append(btn(t,()=>{S.recog=k;setTool('none');commit();refresh();},S.recog===k?'on':'')));
   P.append(el('h2','ttl','Qué es cuerpo y qué es fondo'),g,
-    el('p','',{0:'Al cambiar la forma se mueve todo lo que cae dentro, fondo incluido.',1:'Marca tú qué es cuerpo y qué es fondo. Útil si llevas ropa. Sin marcas funciona como Piel.',3:'Solo cambia tu piel. La ropa y todo lo demás se quedan quietos.'}[S.recog]));
+    el('p','',{0:'Al cambiar la forma se mueve todo lo que cae dentro, fondo incluido.',4:'Cambia todo tu cuerpo, ropa incluida. El fondo, las máquinas y la gente de alrededor se quedan quietos.',1:'Marca tú qué es cuerpo y qué es fondo. Úsalo si las otras opciones fallan. Sin marcas funciona como Piel.',3:'Solo cambia tu piel. La ropa y todo lo demás se quedan quietos.'}[S.recog]));
   if(S.recog===1){
     const sw=(arr,k,t)=>{const r=el('div','sw',btn(t,()=>{if(!need())return;setTool(tool===k?'none':k);refresh();if(tool===k)say(k==='body'?'Toca varios puntos de piel o ropa.':'Toca varios puntos del fondo, cerca del cuerpo.');},'pill'+(tool===k?' on':''),'plus'));
       arr.forEach((c,i)=>{const b=btn('',()=>{arr.splice(i,1);commit();refresh();},'c');b.style.background='rgb('+c.map(v=>Math.round(v*255)).join(',')+')';b.setAttribute('aria-label','Quitar esta muestra de '+t.toLowerCase());r.append(b);});return r;};
@@ -320,6 +320,8 @@ function sample(p){
   const d=sctx.getImageData(0,0,7,7).data;let r=0,g=0,b=0;for(let i=0;i<196;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2];}
   const a=tool==='body'?S.body:S.bg;if(a.length>=6)a.shift();a.push([r,g,b].map(v=>+(v/49/255).toFixed(4)));commit();refresh();
 }
+/* sobre ropa, «Piel» no movería nada: pasa a Silueta */
+function dress(){S.recog=4;commit();say('Aquí llevas ropa: he puesto Fondo en «Silueta» para que cambie también la tela.');}
 function skinHere(p){scr.width=9;scr.height=9;const k=video.videoWidth/W,z=Math.max(9,W*.03)*k;sctx.drawImage(video,p.x*k-z/2,p.y*k-z/2,z,z,0,0,9,9);const d=sctx.getImageData(0,0,9,9).data;let n=0;for(let i=0;i<324;i+=4)if(skinJs(d[i]/255,d[i+1]/255,d[i+2]/255))n++;return n>30;}
 const skinJs=(r,g,b)=>(-.169*r-.331*g+.5*b)<-.014&&(.5*r-.419*g-.081*b)>.022;
 
@@ -357,7 +359,7 @@ function render(){
     }
     for(const i in S.tiles){const g=tileGeom(+i,t);if(g.o>.01&&(S.strokes.some(s=>s.k===+i)||drag&&drag.type==='paint'))paint.push({...geo(g),o:g.o,turn:g.turn||0,tor:i<2,tile:+i});}
   }
-  Engine.draw({warps,muscles,paint,caps:muscles.length||paint.length||warps.length?Body.arms(t):[],shade:muscles.length>0||paint.length>0,body:S.body,bg:S.bg,light:S.light*Math.PI/180,gloss:S.gloss/55,ref:skinRef,
+  Engine.draw({warps,muscles,paint,mask:warps.length||muscles.length||paint.length||showMask?Body.mask(t):null,caps:muscles.length||paint.length||warps.length?Body.arms(t):[],shade:muscles.length>0||paint.length>0,body:S.body,bg:S.bg,light:S.light*Math.PI/180,gloss:S.gloss/55,ref:skinRef,
     bones:warps.length||showMask?Body.bones(t):[],inner:.8-.45*S.soft/100,recog:S.recog,tol:S.tol/100,skinOnly:S.skinOnly,debug:showMask&&S.recog>0&&!exporting&&!off});
   overlay(t);
 }
@@ -459,7 +461,7 @@ function up(e){
   if(d.type==='new'){
     const p=xy(e);let r=Math.hypot(p.x-d.x,p.y-d.y);if(r<10*hsize())r=Math.min(W,H)*.1;newPrev=null;
     const it={id:nextId++,kind:'warp',aW:30,aH:0,aG:0,part:null,see:'a',kf:[{t:curT(),cx:d.x,cy:d.y,rx:r,ry:r,ang:0}]};
-    beginEdit();S.items.push(it);selId=it.id;setTool('none');commit();resolve();refresh();say(S.recog===3&&!skinHere(d)?'Aquí no hay piel y no se moverá. Si es ropa, márcala en Fondo, «Colores».':'Ajusta la zona y pulsa «Listo».');
+    beginEdit();S.items.push(it);selId=it.id;setTool('none');commit();resolve();refresh();if(S.recog===3&&!skinHere(d)){dress();refresh();}else say('Ajusta la zona y pulsa «Listo».');
   }else if(d.type==='paint'){S.strokes.push(d.s);strokeOn(tCtx(d.s.k),d.s);dirty.add(d.s.k);commit();refresh();}
   else{commit();refresh();}
 }
@@ -483,7 +485,7 @@ video.addEventListener('loadedmetadata',()=>{
   if(!video.videoWidth)return say('No se ha encontrado imagen en ese archivo.',true);
   const s=Math.min(1,1920/Math.max(video.videoWidth,video.videoHeight));W=Math.round(video.videoWidth*s)&~1;H=Math.round(video.videoHeight*s)&~1;
   cv.width=ov.width=W;cv.height=ov.height=H;Engine.size(W,H);
-  const keep={recog:S.recog,gloss:S.gloss,skinOnly:S.skinOnly};S={...fresh(),...keep};past=[];future=[];lastJ=JSON.stringify(S);selId=-1;blob=null;Body.stop();
+  const keep={recog:S.recog,gloss:S.gloss,skinOnly:S.skinOnly};S={...fresh(),...keep};past=[];future=[];lastJ=JSON.stringify(S);selId=-1;blob=null;Body.stop();bodyState='load';loadF=0;
   rebuildPaint();$('cvbox').hidden=false;document.body.classList.remove('start');bodyView=false;V.k=1;V.x=V.y=0;fitView();{const u=video.src;makeFilm(u).then(()=>{if(video.src===u)startBody(u);});}chip();
   ready=true;histUI();setTab(tab);say('Amplía con dos dedos cuando lo necesites.');icon();
 });
