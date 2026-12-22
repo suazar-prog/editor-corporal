@@ -10,7 +10,7 @@ function bump(x,y,cx,cy,rx,ry,ang,h,n,e){
   const d=Math.pow(Math.abs((c*dx+s*dy)/rx),n)+Math.pow(Math.abs((-s*dx+c*dy)/ry),n);
   return d<1?h*Math.pow(1-d,e||0.55):0;
 }
-const mx=Math.max;
+const mx=Math.max,mn=Math.min;
 const gs=(x,s)=>Math.exp(-x*x/(2*s*s));
 /* surco: línea curva de profundidad variable */
 const TPL=[
@@ -465,7 +465,7 @@ void main(){
   }
   gl_FragColor=vec4(col,1.0);
 }`;
-let gl,P={},lvl=[0,0,0,0],good={k:1,m:1},report='',errs=[],mw_=0,mh_=0,bprog,kprog,UB={},UK={},sid=[0,0],T={},fb,qw=0,qh=0,kw=0,kh=0,W=0,H=0;
+let gl,P={},lvl=[0,0,0,0],good={k:1,m:1,cpu:0},report='',errs=[],mw_=0,mh_=0,bprog,kprog,UB={},UK={},sid=[0,0],T={},fb,qw=0,qh=0,kw=0,kh=0,W=0,H=0;
 function compile(vs,fs){
   const mk=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);
     if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)&&!gl.isContextLost())throw new Error(gl.getShaderInfoLog(o));return o;};
@@ -487,7 +487,7 @@ function init(canvas,again){
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
-  T={m:tex(),z:tex(),t:tex(),k:tex(),s0:tex(),s1:tex(),v:tex(),a:tex(),p:tex(),q0:tex(),b1:tex(),b2:tex()};fb=gl.createFramebuffer();
+  T={c:tex(),m:tex(),z:tex(),t:tex(),k:tex(),s0:tex(),s1:tex(),v:tex(),a:tex(),p:tex(),q0:tex(),b1:tex(),b2:tex()};fb=gl.createFramebuffer();
   gl.bindTexture(gl.TEXTURE_2D,T.a);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,TS*4,TS*4,0,gl.RGBA,gl.UNSIGNED_BYTE,atlas||buildAtlas());
   gl.bindTexture(gl.TEXTURE_2D,T.p);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,PT*3,PT*3,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
@@ -513,10 +513,10 @@ function blurPass(from,to,dx,dy){
   gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,to,0);
   gl.bindTexture(gl.TEXTURE_2D,from);gl.uniform2f(UB.uD,dx/W,dy/H);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
 }
-function silhouette(m){
+function silhouette(m,src){
   [[m.a,'s0'],[m.b,'s1']].forEach(([o,k],i)=>{if(sid[i]===o.id)return;sid[i]=o.id;gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,T[k]);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,o.n,o.n,0,gl.LUMINANCE,gl.UNSIGNED_BYTE,o.m);gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);});
   gl.useProgram(kprog);gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,T.k,0);gl.viewport(0,0,kw,kh);
-  gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,null);[T.v,T.s0,T.s1].forEach((t,i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);});
+  gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_2D,null);[src||T.v,T.s0,T.s1].forEach((t,i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);});
   gl.uniform2f(UK.uRes,W,H);gl.uniform4f(UK.uP0,m.a.x,m.a.y,m.a.s,m.u);gl.uniform4f(UK.uP1,m.b.x,m.b.y,m.b.s,0);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
 }
 const UNIT={uTex:0,uAtlas:1,uPaint:2,uB1:3,uB2:4,uK:5,uM:6};
@@ -544,16 +544,65 @@ function uniforms(U,s,all2){
   f1('uInner',s.inner);f1('uHasK',s.mask&&good.k?1:0);f1('uRecog',s.recog);f1('uBias',.6+s.tol*1.2);f1('uTol',.03+s.tol*.25);f1('uDebug',s.debug?1:0);f1('uShade',s.shade?1:0);f1('uSkinOnly',s.skinOnly?1:0);f1('uGloss',s.gloss);
 }
 const quad=()=>gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+/* La misma máscara calculada en el procesador, a menor tamaño. Es la referencia para comprobar a la tarjeta gráfica y la reserva si falla */
+const cmC=document.createElement('canvas'),cmX=cmC.getContext('2d',{willReadFrequently:true});let cmO=null,cmP=null;
+function cpuMask(s,src,big){
+  const z=Math.min(1,(big?448:224)/mx(W,H)),w=Math.max(8,Math.round(W*z)),h=Math.max(8,Math.round(H*z)),n=w*h,o=cmO&&cmO.length===n?cmO:cmO=new Float32Array(n),rc=s.recog;
+  if(rc<.5){o.fill(1);return {o,w,h};}
+  const own=rc<1.5&&s.body.length>0,K=s.mask,col=own||rc<3.5||!K;let d=null;
+  if(col){if(cmC.width!==w||cmC.height!==h){cmC.width=w;cmC.height=h;}cmX.drawImage(src,0,0,w,h);d=cmX.getImageData(0,0,w,h).data;}
+  const cd=(r,g,b,c)=>{const x=r-c[0],y=g-c[1],q=b-c[2],e=x*.299+y*.587+q*.114;return Math.hypot(x-e,y-e,q-e)+.5*Math.abs(e);},st=(a,b,x)=>{x=(x-a)/(b-a);x=x<0?0:x>1?1:x;return x*x*(3-2*x);};
+  const R=s.ref,rn=R?(R[0]+R[1]+R[2])*.333+.04:1,sil=(m,x,y)=>{const u=(x-m.x)/m.s*m.n|0,v=(y-m.y)/m.s*m.n|0;return x<m.x||y<m.y||u>=m.n||v>=m.n?0:m.m[v*m.n+u]/255;};
+  const B=s.bones.filter(b=>b[4]>.5).map(b=>[b[0],b[1],b[2]-b[0],b[3]-b[1],b[4],Math.max(1,(b[2]-b[0])**2+(b[3]-b[1])**2)]),near=s.bones.length&&s.bones[0][4]>=.5;
+  for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++){
+    const X=(x+.5)/w*W,Y=(y+.5)/h*H;let k=1;
+    if(K&&rc>2.5){k=sil(K.a,X,Y)*(1-K.u)+(K.u?sil(K.b,X,Y)*K.u:0);k=st(.32,.68,k);if(rc<3.5)k=st(.05,.35,k);}
+    if(k>0&&col&&!(K&&rc>3.5)){
+      const r=d[i*4]/255,g=d[i*4+1]/255,b=d[i*4+2]/255;
+      if(own){let a=9,c=9;for(const q of s.body)a=Math.min(a,cd(r,g,b,q));for(const q of s.bg)c=Math.min(c,cd(r,g,b,q));k*=st(-.02,.02,s.bg.length?c*(.6+s.tol*1.2)-a:.03+s.tol*.25-a);}
+      else if(!(rc>3.5&&near)){ // con «Silueta» y sin silueta, basta con estar en el esqueleto
+        const cb=-.169*r-.331*g+.5*b,cr=.5*r-.419*g-.081*b;k*=st(.006,.024,cr)*st(-.004,.012,-cb);
+        if(R){const m=(r+g+b)*.333+.04;k*=1-st(.45,.72,Math.hypot(r/m-R[0]/rn,g/m-R[1]/rn,b/m-R[2]/rn));}
+      }
+    }
+    if(k>0&&near){let m=0;for(const c of B){const px=X-c[0],py=Y-c[1],t=Math.max(0,Math.min(1,(px*c[2]+py*c[3])/c[5])),e=1-st(.92,1.12,Math.hypot(px-c[2]*t,py-c[3]*t)/c[4]);if(e>m){m=e;if(m>=1)break;}}k*=m;}
+    o[i]=k;
+  }
+  return {o,w,h};
+}
+/* qué parte de una zona cae sobre el cuerpo, de 0 a 1 */
+function cover(s,src,g){const {o,w,h}=cpuMask(s,src),c=Math.cos(g.ang),q=Math.sin(g.ang);let a=0,n=0;for(let v=-.9;v<=.9;v+=.15)for(let u=-.9;u<=.9;u+=.15){if(u*u+v*v>.8)continue;const X=g.cx+c*u*g.rx-q*v*g.ry,Y=g.cy+q*u*g.rx+c*v*g.ry,x=Math.floor(X/W*w),y=Math.floor(Y/H*h);if(x<0||y<0||x>=w||y>=h)continue;n++;if(o[y*w+x]>.5)a++;}return n?a/n:0;}
 /* máscara del cuerpo en T.m; sin ella, todo cuenta como cuerpo */
-function maskPass(s){
+function maskPass(s,src){
+  if(good.cpu&&s.recog>=.5&&s.src){
+    const {o,w,h}=cpuMask(s,s.src,true),n=w*h;if(!cmP||cmP.length!==n)cmP=new Uint8Array(n);for(let i=0;i<n;i++)cmP[i]=o[i]*255;
+    gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,T.c);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,w,h,0,gl.LUMINANCE,gl.UNSIGNED_BYTE,cmP);gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);return;
+  }
   gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.activeTexture(gl.TEXTURE6);gl.bindTexture(gl.TEXTURE_2D,null);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,T.m,0);gl.viewport(0,0,mw_,mh_);
   if(!good.m||s.recog<.5){gl.clearColor(1,1,1,1);gl.clear(gl.COLOR_BUFFER_BIT);}
-  else{const p=program('m');gl.useProgram(p.o);bind([T.v,0,0,0,0,T.k]);uniforms(p.U,s);quad();}
+  else{const p=program('m');gl.useProgram(p.o);bind([src||T.v,0,0,0,0,T.k]);uniforms(p.U,s);quad();}
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+}
+const maskTex=s=>good.cpu&&s.recog>=.5&&s.src?T.c:T.m;
+/* lee filas de la máscara o del resultado: [valor en 0..1 por columna] */
+function rows(t,w,h,ys,ch){const q=new Uint8Array(w*4),out=[];gl.bindFramebuffer(gl.FRAMEBUFFER,t?fb:null);if(t)gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);for(const y of ys){gl.readPixels(0,Math.max(0,Math.min(h-1,Math.round(t?y*h:(1-y)*h))),w,1,gl.RGBA,gl.UNSIGNED_BYTE,q);out.push(q.slice());}gl.bindFramebuffer(gl.FRAMEBUFFER,null);return out;}
+/* comprueba con el vídeo real que la zona de cuerpo sale bien y que la forma mueve algo. '' si todo va bien; si no, cambia al camino de reserva y dice cuál */
+function verify(s){
+  const Z=s.warps.filter(z=>Math.abs(z.sx-1)+Math.abs(z.sy-1)>.08);if(!Z.length||!s.src)return null;const z=Z[Z.length-1],ys=[-.4,0,.4].map(v=>(z.cy+v*z.ry)/H).filter(v=>v>.01&&v<.99);if(!ys.length)return null;
+  const x0=(z.cx-z.rx*.9)/W,x1=(z.cx+z.rx*.9)/W,R=cpuMask(s,s.src);let n=0,bad='';const inside=[];
+  if(!good.cpu&&s.recog>=.5&&lvl[1]===0){
+    const G=rows(T.m,mw_,mh_,ys);let hit=0;
+    ys.forEach((y,j)=>{for(let i=0;i<24;i++){const x=x0+(x1-x0)*(i+.5)/24;if(x<0||x>=1)continue;const c=R.o[Math.floor(y*R.h)*R.w+Math.floor(x*R.w)];if(c>.8){n++;if(G[j][Math.floor(x*mw_)*4]>110)hit++;}}});
+    if(n>=8&&hit<n*.35){good.cpu=1;bad='m'+hit+'.'+n;}
+  }else ys.forEach(y=>{for(let i=0;i<24;i++){const x=x0+(x1-x0)*(i+.5)/24;if(x>=0&&x<1&&R.o[Math.floor(y*R.h)*R.w+Math.floor(x*R.w)]>.8)n++;}});
+  if(n<8)return null;
+  const key=1|(s.shade?2:0),moved=()=>{draw({...s,warps:[]});const a=rows(null,W,H,ys);draw(s);const b=rows(null,W,H,ys);let c=0;a.forEach((q,j)=>{for(let i=0;i<q.length;i+=4)if(Math.abs(q[i]-b[j][i])+Math.abs(q[i+1]-b[j][i+1])+Math.abs(q[i+2]-b[j][i+2])>9)c++;});return c;};
+  let c=moved();if(c<4&&lvl[key]===0){lvl[key]=lvl[1]=1;bad+='w'+c;c=moved();if(c<4&&bad==='w0'){lvl[key]=lvl[1]=0;bad='';return null;}}   // si ni el programa antiguo cambia nada, es una zona lisa
+  if(bad)report=(report?report+'-':'')+bad;return bad;
 }
 /* nivel 0: versión a medida; 1: programa antiguo, probado en iPhone; 2: solo el vídeo */
 function paintTo(key,level,s,src){
-  const p=program(level===0?key:level===1?'old':0);gl.useProgram(p.o);bind([src||T.v,T.a,T.p,T.b1,T.b2,T.k,T.m]);uniforms(p.U,s,level===1);quad();
+  const p=program(level===0?key:level===1?'old':0);gl.useProgram(p.o);bind([src||T.v,T.a,T.p,T.b1,T.b2,T.k,maskTex(s)]);uniforms(p.U,level===1&&s.recog>3.5?{...s,recog:0}:s,level===1);quad();
 }
 function draw(s){
   const key=(s.warps.length||s.debug?1:0)|(s.shade?2:0);
@@ -571,7 +620,7 @@ function draw(s){
 /* prueba cada programa con una imagen conocida, a pequeño tamaño, y elige para cada caso el mejor que de verdad dibuja.
    Devuelve '' si todo va bien, o un código con lo que ha fallado */
 async function check(){
-  const TW=48,TH=48,q=new Uint8Array(TW*TH*4),out=[],rest=()=>new Promise(r=>setTimeout(r,0));lvl=[0,0,0,0];good={k:1,m:1};while(gl.getError());
+  const TW=48,TH=48,q=new Uint8Array(TW*TH*4),out=[],rest=()=>new Promise(r=>setTimeout(r,0));lvl=[0,0,0,0];good={k:1,m:1,cpu:0};while(gl.getError());
   const z=new Uint8Array(16*16*4);for(let i=0;i<256;i++)z.set([150+(i*37%50),110+(i*53%40),90+(i*29%40),255],i*4);
   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,T.z);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,16,16,0,gl.RGBA,gl.UNSIGNED_BYTE,z);
   gl.bindTexture(gl.TEXTURE_2D,T.t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,TW,TH,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
@@ -586,6 +635,10 @@ async function check(){
   a=shot(()=>{const p=program('m');gl.useProgram(p.o);bind([T.z,0,0,0,0,T.k]);uniforms(p.U,S0);quad();});if(!near(a[0],255,6)){good.m=0;out.push('M'+a[1]);}await rest();
   gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,T.s0);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));sid=[0,0];
   a=shot(()=>{gl.useProgram(kprog);bind([T.z,T.s0,T.s0]);gl.uniform2f(UK.uRes,W,H);gl.uniform4f(UK.uP0,-W,-H,3*mx(W,H),0);gl.uniform4f(UK.uP1,-W,-H,3*mx(W,H),0);quad();});if(!near(a[0],255,6)){good.k=0;out.push('K'+a[1]);}await rest();
+  // la cadena real: silueta y esqueleto conocidos -> máscara. Dentro tiene que salir blanco y fuera negro
+  {const n=32,m=new Uint8Array(n*n);for(let y=8;y<24;y++)m.fill(255,y*n+8,y*n+24);const M={m,n,x:0,y:0,s:mx(W,H),id:-7},cx=mx(W,H)/2/W,cy=mx(W,H)/2/H,S2={...S0,recog:4,mask:{a:M,b:M,u:0},bones:[[W*.02,mn(cy,.6)*H,W*.98,mn(cy,.6)*H,mx(W,H)*.09]]},at=(q,x)=>q[0][Math.min(mw_-1,Math.floor(x*mw_))*4];
+   const g=mn(cx,.6),yk=mn(cy,.6);let e='';try{for(const rc of[4,3]){S2.recog=rc;sid=[0,0];silhouette(S2.mask,T.z);maskPass(S2,T.z);const a=rows(T.m,mw_,mh_,[yk]),b=rows(T.m,mw_,mh_,[.03]);if(at(a,g)<200||at(b,g)>60)e+=rc+':'+at(a,g)+'.'+at(b,g)+' ';}}catch(x){e='c';}
+   const q=gl.getError();if(e||q){good.cpu=1;out.push('Z'+e.trim().replace(/ /g,'_')+(q?'e'+q:''));}sid=[0,0];await rest();}
   maskPass(S0);gl.useProgram(bprog);gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,qw,qh);gl.activeTexture(gl.TEXTURE0);blurPass(T.z,T.b1,0,0);blurPass(T.z,T.b2,0,0);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   for(const k of[1,2,3]){
     const S1={...S0,warps:k&1?[zone]:[],muscles:k&2?[mus]:[],shade:!!(k&2)};let r=[];
@@ -681,5 +734,5 @@ function pick(pyr,g,isBody){
   const body=isBody?all.filter(p=>isBody(p.x,p.y)):all;
   const L=body.length>=14?body:all;L.sort((a,b)=>b.e-a.e);return L.slice(0,90);
 }
-return {check,safer,get report(){return report;},get errs(){return errs;},get levels(){return lvl.join('')+(good.k?'':'k')+(good.m?'':'m');},peek,lost,fault,TPL,NW,NM,NP,PT,tile,init,size,upload,draw,buildAtlas,thumb,hero,pyramid,lk,robust,pick,app};
+return {verify,cover,check,safer,get report(){return report;},get errs(){return errs;},get levels(){return lvl.join('')+(good.k?'':'k')+(good.m?'':'m')+(good.cpu?'c':'');},peek,lost,fault,TPL,NW,NM,NP,PT,tile,init,size,upload,draw,buildAtlas,thumb,hero,pyramid,lk,robust,pick,app};
 })();

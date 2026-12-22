@@ -89,7 +89,7 @@ async function startBody(url){
     await Body.analyse(url,W,H,video.duration||1,(k,f,x)=>{
       if(k==='frame')return Wait.frame(f,x);
       if(k==='load'){loadF=f;Wait.loading(f);}else if(k==='run'){bodyState='run';if(!skinRef)measureSkin();resolve();}
-      else{bodyState=f>.12?'done':'none';resolve();const ok=f>.12;Wait.done(ok).then(()=>{if(video.src!==url)return;const b=$('cvbox');b.style.display='none';b.offsetHeight;b.style.display='';fitView();checkT=0;fine=0;if(why.trim())say(why,true,true);else if(Engine.report&&!told){told=true;say('Uso el modo compatible con tu móvil. Si algo se ve raro, mándame una captura de esto: '+code('C'),false,true);setTimeout(()=>say(''),20000);}else say(ok?'Listo. Elige qué quieres mejorar.':'No veo un cuerpo claro en este vídeo. Las ediciones seguirán la textura de la zona.',!ok);polish();});}
+      else{bodyState=f>.12?'done':'none';resolve();const ok=f>.12;Wait.done(ok).then(()=>{if(video.src!==url)return;const b=$('cvbox');b.style.display='none';b.offsetHeight;b.style.display='';fitView();checkT=0;fine=0;if(why.trim())say(why,true,true);else if(compat()){}else say(ok?'Listo. Elige qué quieres mejorar.':'No veo un cuerpo claro en este vídeo. Las ediciones seguirán la textura de la zona.',!ok);polish();});}
       chip();if($('exp').open&&!exporting)expUI();
     });
   }catch(e){console.error(e);if(video.src!==url)return;Wait.close();if(!Body.done){bodyState='none';say('No he podido cargar el reconocimiento del cuerpo. Revisa la conexión y vuelve a abrir el vídeo.',true);resolve();}chip();}
@@ -352,7 +352,7 @@ function autoZones(){
    Se compara lo dibujado con el propio vídeo y, si no coincide, se prueba otro camino, del más barato al más drástico. */
 let gcv=cv,via='gl',step=0,checkT=0,fine=0,badN=0,lostT=0,nudged=0,dark=[],why='',reopening=false;
 const flat=document.createElement('canvas'),probe=document.createElement('canvas');probe.width=probe.height=4;const px4=probe.getContext('2d',{willReadFrequently:true});
-function healthy(){step=0;fine=0;badN=0;nudged=0;dark=[];why='';checkT=0;document.body.classList.remove('crudo');}
+function healthy(){proven=0;step=0;fine=0;badN=0;nudged=0;dark=[];why='';checkT=0;document.body.classList.remove('crudo');}
 function feed(){
   try{
     if(via==='gl'){Engine.upload('v',video);return true;}
@@ -397,6 +397,24 @@ function guard(c){
   c.addEventListener('webglcontextlost',e=>{if(c!==gcv)return;e.preventDefault();ready=false;clearTimeout(lostT);lostT=setTimeout(()=>{if(c===gcv&&Engine.lost())rebuild();},1300);});
   c.addEventListener('webglcontextrestored',()=>{if(c!==gcv)return;clearTimeout(lostT);try{Engine.init(c);for(let i=0;i<9;i++)if(tBase[i])dirty.add(i);ready=!!(W&&video.videoWidth);}catch(e){rebuild();}});
 }
+/* con la primera forma aplicada, comprueba en este móvil que de verdad se mueve la parte del cuerpo; si no, Engine cambia de camino */
+let proven=0,proveT=0,proveK='';
+function prove(D){
+  const k=D.recog+':'+!!D.mask+':'+D.shade,n=performance.now();if(k!==proveK){proveK=k;proven=0;}if(proven>1||exporting||Wait.open||n-proveT<450)return;proveT=n;
+  let q=null;try{q=Engine.verify(D);}catch(e){console.warn(e);}if(q===null)return Engine.draw(D);if(q){proven=0;Engine.draw(D);console.warn('forma: reserva',q);compat();}else proven++;
+}
+function compat(){if(told||!Engine.report)return false;told=true;say('Uso el modo compatible con tu móvil. Si algo se ve raro, mándame una captura de esto: '+code('C'),false,true);setTimeout(()=>say(''),20000);return true;}
+/* parte de una zona que cae sobre el cuerpo con cada tipo de fondo */
+const cover=(g,rc)=>{const t=curT();try{return Engine.cover({recog:rc,mask:Body.mask(t),bones:Body.bones(t),body:S.body,bg:S.bg,ref:skinRef,tol:S.tol/100},via==='gl'?video:flat,g);}catch(e){return 1;}};
+/* una zona recién dibujada nunca se queda sin efecto: si donde está no hay cuerpo reconocido, cambia lo que cuenta como fondo */
+function useful(it,d){
+  if(!S.recog)return false;const g=geom(it,curT()),c=cover(g,S.recog);
+  if(S.recog===3&&(c<.25||!skinHere(d))){const q=cover(g,4);if(q>c+.1||q>.3){dress();if(q>.96)say('Aquí llevas ropa: ahora cambia también la tela. Agranda la zona hasta que coja el borde del cuerpo y se notará más.');return true;}}
+  if(c>.96){say('La zona está toda dentro del cuerpo. Agrándala hasta que coja el borde: así se nota al ensanchar.');return true;}
+  if(c>=.06)return false;
+  if(S.recog===1){say('Con tus muestras de color, aquí no hay cuerpo. Añade muestras o pon Fondo en «Nada».',true);return true;}
+  S.recog=0;commit();say('Aquí no reconozco tu cuerpo: he puesto Fondo en «Nada» para que la zona se mueva entera.');return true;
+}
 function render(){
   const t=curT(),off=comparing&&!exporting;
   if(!feed())return;
@@ -410,8 +428,9 @@ function render(){
     }
     for(const i in S.tiles){const g=tileGeom(+i,t);if(g.o>.01&&(S.strokes.some(s=>s.k===+i)||drag&&drag.type==='paint'))paint.push({...geo(g),o:g.o,turn:g.turn||0,tor:i<2,tile:+i});}
   }
-  Engine.draw({warps,muscles,paint,mask:warps.length||muscles.length||paint.length||showMask?Body.mask(t):null,caps:muscles.length||paint.length||warps.length?Body.arms(t):[],shade:muscles.length>0||paint.length>0,body:S.body,bg:S.bg,light:S.light*Math.PI/180,gloss:S.gloss/55,ref:skinRef,
-    bones:warps.length||showMask?Body.bones(t):[],inner:.8-.45*S.soft/100,recog:S.recog,tol:S.tol/100,skinOnly:S.skinOnly,debug:showMask&&!full&&S.recog>0&&!exporting&&!off});
+  const D={src:via==='gl'?video:flat,warps,muscles,paint,mask:warps.length||muscles.length||paint.length||showMask?Body.mask(t):null,caps:muscles.length||paint.length||warps.length?Body.arms(t):[],shade:muscles.length>0||paint.length>0,body:S.body,bg:S.bg,light:S.light*Math.PI/180,gloss:S.gloss/55,ref:skinRef,
+    bones:warps.length||showMask?Body.bones(t):[],inner:.8-.45*S.soft/100,recog:S.recog,tol:S.tol/100,skinOnly:S.skinOnly,debug:showMask&&!full&&S.recog>0&&!exporting&&!off};
+  Engine.draw(D);if(warps.length)prove(D);
   watch();
   overlay(t);
 }
@@ -514,7 +533,7 @@ function up(e){
   if(d.type==='new'){
     const p=xy(e);let r=Math.hypot(p.x-d.x,p.y-d.y);if(r<10*hsize())r=Math.min(W,H)*.1;newPrev=null;
     const it={id:nextId++,kind:'warp',aW:30,aH:0,aG:0,part:null,see:'a',kf:[{t:curT(),cx:d.x,cy:d.y,rx:r,ry:r,ang:0}]};
-    beginEdit();S.items.push(it);selId=it.id;setTool('none');commit();resolve();refresh();if(S.recog===3&&!skinHere(d)){dress();refresh();}else say('Ajusta la zona y pulsa «Listo».');
+    beginEdit();S.items.push(it);selId=it.id;setTool('none');commit();resolve();refresh();if(useful(it,d))refresh();else say('Ajusta la zona y pulsa «Listo».');
   }else if(d.type==='paint'){S.strokes.push(d.s);strokeOn(tCtx(d.s.k),d.s);dirty.add(d.s.k);commit();refresh();}
   else{commit();refresh();}
 }
