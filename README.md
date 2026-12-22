@@ -6,6 +6,8 @@ App web instalable para retocar la forma del cuerpo y la definición muscular en
 - `engine.js`: relieves de músculo, sombreadores WebGL y seguimiento de movimiento
 - `body.js`: reconoce el esqueleto y pega cada edición a su parte del cuerpo
 - `pose/`: detector de pose incluido (ver `LICENCIAS.md`)
+- `hero.js` y `hero/`: portada con el cuerpo iluminado en tiempo real (ver `LICENCIA.md`)
+- `wait.js`: pantalla de carga
 - `app.js`: herramientas, historial de deshacer y exportación
 - `sw.js`, `manifest.webmanifest`: instalación y uso sin conexión
 

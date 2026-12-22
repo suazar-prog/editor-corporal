@@ -199,8 +199,9 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 .start .app>*:not(.stage){visibility:hidden}
 .hero{position:fixed;inset:0;display:grid;grid-template-rows:minmax(0,1fr) auto;justify-items:center;background:var(--bg)}
 body:not(.start) .hero{display:none}
-.hero canvas{position:absolute;top:0;left:50%;height:78%;transform:translateX(-50%);touch-action:none;cursor:grab}
-.hero div{grid-row:2;position:relative;width:100%;padding:90px 24px calc(34px + var(--sb));text-align:center;background:linear-gradient(transparent,var(--bg) 45%);pointer-events:none}
+.hero canvas{position:absolute;top:0;left:0;width:100%;height:80%;touch-action:none;cursor:grab}
+.hero canvas.plain{left:50%;width:auto;height:78%;transform:translateX(-50%)}
+.hero div{grid-row:2;position:relative;width:100%;padding:90px 24px calc(34px + var(--sb));text-align:center;background:linear-gradient(transparent,rgba(0,0,0,.1) 9%,rgba(0,0,0,.42) 24%,rgba(0,0,0,.8) 38%,var(--bg) 52%);pointer-events:none}
 .hero h2{font-size:34px;line-height:1.08;letter-spacing:-.025em;font-weight:700;margin:0 auto 10px;max-width:11em;text-wrap:balance}
 .hero p{margin:0 0 22px;text-wrap:balance;color:var(--mute)}
 .hero .big{pointer-events:auto;min-width:min(320px,100%)}
@@ -217,6 +218,40 @@ dialog .big{width:100%;margin-top:10px}
 <div class="hero"><canvas id="hero" aria-hidden="true"></canvas>
   <div><h2>Esculpe tu cuerpo en vídeo</h2><p>Todo se edita en tu dispositivo. El vídeo no se sube.</p><label class="btn big" for="file">Elegir vídeo</label><p id="heroMsg" role="status"></p></div>
 </div>
+<style>
+#wait{position:fixed;inset:0;z-index:50;background:var(--bg);display:grid;align-content:center;justify-items:center;text-align:center;overflow:hidden;outline:0;padding:calc(var(--st) + 16px) 24px calc(84px + var(--sb));touch-action:none;animation:wIn .35s ease-out}
+#wait[hidden]{display:none}
+#wait.out{opacity:0;transition:opacity .45s ease-in}
+#wait.out .dial{transform:scale(1.12);transition:transform .45s ease-in}
+#aura{position:absolute;left:50%;top:34%;width:150vmin;height:150vmin;transform:translate(-50%,-50%);opacity:.30;pointer-events:none;-webkit-mask-image:radial-gradient(closest-side,#000 10%,transparent 92%);mask-image:radial-gradient(closest-side,#000 10%,transparent 92%)}
+.dial{position:relative;width:min(76vw,43vh,340px);aspect-ratio:1;margin-bottom:26px}
+.dial>*{position:absolute;border-radius:50%}
+#ticks{inset:0;width:100%;height:100%}
+#lens{inset:9.5%;width:81%;height:81%;background:#050505}
+.dial .glass{inset:9.5%;pointer-events:none;background:linear-gradient(155deg,rgba(255,255,255,.13),transparent 32%),radial-gradient(closest-side,transparent 74%,rgba(0,0,0,.62) 100%);box-shadow:inset 0 0 0 1px rgba(246,243,239,.10)}
+.dial .comet{inset:0;background:conic-gradient(rgba(255,150,120,0) 52%,rgba(255,150,120,.10) 74%,rgba(255,170,145,.55) 97%,#fff4ef 100%);-webkit-mask-image:radial-gradient(closest-side,transparent 83.2%,#000 84%,#000 85%,transparent 85.8%);mask-image:radial-gradient(closest-side,transparent 83.2%,#000 84%,#000 85%,transparent 85.8%);animation:wSpin 2.6s linear infinite;will-change:transform}
+.dial .beat{inset:9.5%;box-shadow:0 0 44px 4px rgba(255,107,78,.55);animation:wBeat 2.6s ease-in-out infinite;will-change:opacity}
+#wait.out .comet,#wait.out .beat{animation-play-state:paused}
+.wP{position:relative;margin:0;font-size:68px;line-height:1;font-weight:600;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+.wP small{font-size:28px;font-weight:500;letter-spacing:0;color:var(--mute);margin-left:5px}
+#wT{position:relative;margin:14px 0 0;font-size:21px;line-height:1.25;font-weight:600;letter-spacing:-.015em}
+#wS{position:relative;margin:5px 0 0;min-height:22px;font-size:16px;color:var(--mute);font-variant-numeric:tabular-nums}
+#wTip{position:relative;margin:22px 0 0;min-height:44px;max-width:19em;font-size:15px;line-height:1.45;color:var(--mute);text-wrap:balance;transition:opacity .4s}
+#wTip.off{opacity:0}
+#wX{position:absolute;left:50%;bottom:calc(18px + var(--sb));transform:translateX(-50%);min-height:44px;padding:0 24px;border-radius:22px;font-size:16px;font-weight:600;color:var(--ink)}
+@keyframes wIn{from{opacity:0}}
+@keyframes wSpin{to{transform:rotate(1turn)}}
+@keyframes wBeat{0%,100%{opacity:.18}50%{opacity:.62}}
+@media (max-height:600px){.dial{width:min(40vw,38vh);margin-bottom:12px}#wTip{display:none}.wP{font-size:48px}}
+@media (prefers-reduced-motion:reduce){.dial .comet{animation-duration:8s}#wait.out .dial{transform:none}}
+</style>
+<div id="wait" hidden role="dialog" aria-modal="true" aria-labelledby="wT" tabindex="-1">
+  <canvas id="aura" width="16" height="16" aria-hidden="true"></canvas>
+  <div class="dial" aria-hidden="true"><i class="beat"></i><canvas id="lens"></canvas><i class="glass"></i><canvas id="ticks"></canvas><i class="comet"></i></div>
+  <p class="wP" aria-hidden="true"><span id="wP">0</span><small>%</small></p>
+  <h2 id="wT" role="status"></h2><p id="wS"></p><p id="wTip"></p>
+  <button id="wX">Cancelar</button>
+</div>
 <input type="file" id="file" class="file" accept="video/*">
 <dialog id="exp" aria-labelledby="expT">
   <h2 id="expT"></h2><p id="expStatus" role="status"></p>
@@ -225,8 +260,10 @@ dialog .big{width:100%;margin-top:10px}
   <button id="export" class="big">Crear vídeo</button>
   <button id="expClose" class="big alt">Seguir editando</button>
 </dialog>
-<script src="engine.js?v=6"></script>
-<script src="body.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<script src="engine.js?v=7"></script>
+<script src="hero.js?v=7"></script>
+<script src="wait.js?v=7"></script>
+<script src="body.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

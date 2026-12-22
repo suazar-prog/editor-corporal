@@ -6,11 +6,19 @@ const cl=(v,a,b)=>v<a?a:v>b?b:v,ss=(a,b,x)=>{x=cl((x-a)/(b-a),0,1);return x*x*(3
 let tf,model,segm,loading=null;const cc=document.createElement('canvas');cc.width=cc.height=N;const cx=cc.getContext('2d',{willReadFrequently:true});
 
 /* ---------- Detector ---------- */
+let onLoad=null;const BYTES=12477112;
+/* descarga contando los bytes, para poder enseñar el avance real */
+async function get(u,o){
+  const r=await fetch(u,o);if(!r.ok||!r.body||!/thunder\.bin/.test(String(u)))return r;
+  const R=r.body.getReader(),A=[];let n=0;for(;;){const x=await R.read();if(x.done)break;A.push(x.value);n+=x.value.length;if(onLoad)onLoad(Math.min(.999,n/BYTES));}
+  return new Response(new Blob(A));
+}
 function load(prog){
+  onLoad=prog;
   if(!loading)loading=(async()=>{
     tf=await import('./pose/tfjs.esm.js');await tf.setBackend('webgl');await tf.ready();
-    model=await tf.loadGraphModel('pose/movenet-thunder.json',{onProgress:f=>prog&&prog(f)});
-    segm=await tf.loadGraphModel('pose/selfie.json');
+    model=await tf.loadGraphModel('pose/movenet-thunder.json',{fetchFunc:get});
+    segm=await tf.loadGraphModel('pose/selfie.json');if(onLoad)onLoad(1);await new Promise(r=>setTimeout(r,60)); // deja pintar antes de compilar
     tf.tidy(()=>{model.execute(tf.zeros([1,N,N,3],'int32'));segm.execute(tf.zeros([1,N,N,3]));});
   })().catch(e=>{loading=null;throw e;});
   return loading;
@@ -112,7 +120,7 @@ async function analyse(url,W,H,D,on){
     }else if(good(k)||!prev){prev=k;pt=mt;}
     const M=good(k)?await shape(sc,W,H,k,fps*D>700):null;if(me!==run)return false;const an=outline(d,T.gw,T.gh,q,k);
     const n=T.t.length;if(n&&mt<=T.t[n-1]+1e-3)return true;
-    T.t.push(mt);T.k.push(k);T.g.push(g);T.o.push(an);T.m.push(M);T.frac=mt/D;if(T.t.length%(T.t.length>96?24:8)===0||T.t.length===2){smooth();on('run',T.frac);}return true;
+    T.t.push(mt);T.k.push(k);T.g.push(g);T.o.push(an);T.m.push(M);T.frac=mt/D;on('frame',T.frac,{c:sc,W,H,k:good(k)?k:null,M});if(T.t.length%(T.t.length>96?24:8)===0||T.t.length===2){smooth();on('run',T.frac);}return true;
   };
   try{
     if(v.readyState<2)await wait('loadeddata',6000);
