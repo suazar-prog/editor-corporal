@@ -282,6 +282,7 @@ dialog .big{width:100%;margin-top:10px}
 #fSave:disabled,#fCmp:disabled{opacity:.35}
 #fotoApp .strip{padding-top:2px}
 #fotoApp .pill.on{background:var(--ink)}
+#fMode{background:var(--panel,#161618);width:min(190px,46vw)}#fMode button{min-height:38px}
 #fGo{width:100%}#fGo:disabled{opacity:.35}
 #fotoApp .chk{font-size:14px;line-height:1.35;min-height:44px}
 .foot{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -294,7 +295,7 @@ dialog .big{width:100%;margin-top:10px}
 @media (min-width:820px),(orientation:landscape) and (max-height:520px){#fotoApp{grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) clamp(300px,34vw,400px);grid-template-areas:"top top" "stage panel" "ctrl panel"}#fotoApp .panel{max-height:none}}
 </style>
 <main class="app" id="fotoApp" hidden>
-  <header class="top"><button class="btn" id="fBack" title="Volver al inicio" aria-label="Volver al inicio"><svg><use href="#i-back"/></svg></button><h1>Foto con IA</h1><button id="fSave" disabled>Guardar</button></header>
+  <header class="top"><button class="btn" id="fBack" title="Volver al inicio" aria-label="Volver al inicio"><svg><use href="#i-back"/></svg></button><div class="seg" id="fMode" role="group" aria-label="Qué quieres mejorar"><button data-m="body">Cuerpo</button><button data-m="hair">Pelo</button></div><button id="fSave" disabled>Guardar</button></header>
   <div class="stage" id="fStage"><div class="cvbox" id="fBox"><canvas id="fCv" aria-label="Tu foto"></canvas></div><div id="fBadge" hidden>Original</div><div id="fToast" class="off" role="status"><span></span></div></div>
   <div class="ctrl"><div class="pair"><button id="fUndo" disabled aria-label="Versión anterior"><svg><use href="#i-undo"/></svg></button><button id="fRedo" disabled aria-label="Versión siguiente"><svg><use href="#i-redo"/></svg></button></div><div class="mid"><span id="fInfo">Original</span></div><button id="fCmp" disabled title="Mantén pulsado para ver el original"><svg><use href="#i-cmp"/></svg>Original</button></div>
   <div class="panel"><section>
@@ -302,7 +303,7 @@ dialog .big{width:100%;margin-top:10px}
     <div class="seg" id="fLevel" role="group" aria-label="Intensidad"></div>
     <label class="chk">Soy yo, mayor de edad, o un adulto que me ha dado permiso<input type="checkbox" id="fOk"></label>
     <button id="fGo" class="big" disabled>Crear con IA</button>
-    <div class="foot"><p>Al crear, la foto se envía a OpenAI. Cada versión gasta saldo de tu cuenta.</p><button id="fKey">Clave</button></div>
+    <div class="foot"><p id="fNote"></p><button id="fKey">Clave</button></div>
   </section></div>
 </main>
 <input type="file" id="file" class="file" accept="video/*">
@@ -322,12 +323,12 @@ dialog .big{width:100%;margin-top:10px}
   <button id="export" class="big">Crear vídeo</button>
   <button id="expClose" class="big alt">Seguir editando</button>
 </dialog>
-<script src="engine.js?v=11"></script>
-<script src="hero.js?v=11"></script>
-<script src="wait.js?v=11"></script>
-<script src="foto.js?v=11"></script>
-<script src="body.js?v=11"></script>
-<script src="app.js?v=11"></script>
-<script src="foto-ui.js?v=11"></script>
+<script src="engine.js?v=12"></script>
+<script src="hero.js?v=12"></script>
+<script src="wait.js?v=12"></script>
+<script src="foto.js?v=12"></script>
+<script src="body.js?v=12"></script>
+<script src="app.js?v=12"></script>
+<script src="foto-ui.js?v=12"></script>
 </body>
 </html>

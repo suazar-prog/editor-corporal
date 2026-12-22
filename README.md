@@ -8,7 +8,7 @@ App web instalable para retocar la forma del cuerpo y la definición muscular en
 - `pose/`: detector de pose incluido (ver `LICENCIAS.md`)
 - `hero.js` y `hero/`: portada con el cuerpo iluminado en tiempo real (ver `LICENCIA.md`)
 - `wait.js`: pantalla de carga
-- `foto.js` y `foto-ui.js`: foto con IA. La foto se envía a OpenAI con la clave del usuario, que se guarda solo en su móvil; la app encaja el cuerpo nuevo sobre la foto original y conserva su cara y su fondo. No hay ninguna clave en este repositorio.
+- `foto.js` y `foto-ui.js`: foto con IA. La foto se envía a OpenAI con la clave del usuario, que se guarda solo en su móvil; la app encaja el cuerpo nuevo sobre la foto original y conserva su cara y su fondo. Para el pelo solo se envía un primer plano de la cabeza y solo se pega el pelo nuevo. No hay ninguna clave en este repositorio.
 - `app.js`: herramientas, historial de deshacer y exportación
 - `sw.js`, `manifest.webmanifest`: instalación y uso sin conexión
 

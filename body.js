@@ -31,8 +31,8 @@ async function infer(src,W,H,box){
 }
 /* silueta de la persona, con ropa, en un recorte cuadrado a su alrededor */
 const mc=document.createElement('canvas');mc.width=mc.height=N;const mcx=mc.getContext('2d',{willReadFrequently:true});let mid=0;
-async function shape(src,W,H,k,small){
-  const b=boxOf(k,W,H);if(!b||!segm)return null;const q=N/b.s;mcx.fillStyle='#000';mcx.fillRect(0,0,N,N);mcx.drawImage(src,-b.x*q,-b.y*q,W*q,H*q);
+async function shape(src,W,H,k,small,box){
+  const b=box||boxOf(k,W,H);if(!b||!segm)return null;const q=N/b.s;mcx.fillStyle='#000';mcx.fillRect(0,0,N,N);mcx.drawImage(src,-b.x*q,-b.y*q,W*q,H*q);
   const r=tf.tidy(()=>segm.execute(tf.div(tf.expandDims(tf.cast(tf.browser.fromPixels(mc),'float32')),255))),d=await r.data();r.dispose();
   const st=small?2:1,n=N/st,o=new Uint8Array(n*n);for(let y=0;y<n;y++)for(let x=0;x<n;x++)o[y*n+x]=Math.max(0,Math.min(255,d[y*st*N+x*st]*255));return {m:o,n,x:b.x,y:b.y,s:b.s,id:++mid};
 }
@@ -338,6 +338,13 @@ async function look(src,W,H,t){await load();const z=Math.min(1,960/Math.max(W,H)
 /* foto fija */
 async function still(src,W,H,prog){await load(prog||(()=>{}));const k=await choose(src,W,H),ok=!!good(k);return {k,ok,M:ok?await shape(src,W,H,k,false):null};}
 const outline_=(src,W,H,k)=>shape(src,W,H,k,false);
-return {still,outline:outline_,load,analyse,job:j=>j,get ready(){return !!model;},look,frame,where,nearest,arms,bones,mask,fwd,inv,polish,pending,covers,seg,kps,
+/* cabeza en una foto: una pasada general y otra de cerca. Vale también para selfies en los que no se ve el torso */
+async function head(src,W,H,prog){
+  await load(prog||(()=>{}));let k=await choose(src,W,H);const c=[0,1,2,3,4].filter(i=>k[i*3+2]>.2);if(!c.length)return null;
+  const m=c.reduce((p,i)=>({x:p.x+k[i*3]/c.length,y:p.y+k[i*3+1]/c.length}),{x:0,y:0}),r=Math.max(...c.map(i=>Math.hypot(k[i*3]-m.x,k[i*3+1]-m.y)),Math.max(W,H)*.012),s=Math.min(Math.max(W,H),r*9),z=await infer(src,W,H,{x:m.x-s/2,y:m.y-s/2,s}),sc=q=>[0,1,2,3,4].reduce((t,i)=>t+q[i*3+2],0);
+  return sc(z)>sc(k)*.9?z:k;
+}
+const square=(src,W,H)=>{const s=Math.max(W,H);return shape(src,W,H,null,false,{x:(W-s)/2,y:(H-s)/2,s});};
+return {head,square,still,outline:outline_,load,analyse,job:j=>j,get ready(){return !!model;},look,frame,where,nearest,arms,bones,mask,fwd,inv,polish,pending,covers,seg,kps,
   get done(){return !!T&&T.done;},get frac(){return T?T.frac:0;},get version(){return ver;},get found(){return !!T&&T.k.some(good);},get T(){return T;},stop(){run++;T=null;live=null;ver++;jobs=[];E.clear();pyr.clear();}};
 })();

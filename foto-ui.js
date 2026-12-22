@@ -2,7 +2,8 @@
 'use strict';
 {
 const F=Foto,$=F.$,app=$('fotoApp'),cv=$('fCv'),x=cv.getContext('2d'),stage=$('fStage'),V={k:1,x:0,y:0};
-let A=null,W=0,H=0,S=null,vers=[],cur=-1,ctl=null,zones=new Set(['all']),level='ath',agree=false,saved=true,comparing=false,toT=0;
+let A=null,W=0,H=0,S=null,S2=null,vers=[],cur=-1,ctl=null,mode='body',agree=false,saved=true,comparing=false,toT=0;
+const pick={body:{zones:new Set(['all']),level:'ath'},hair:{zones:new Set(['temples']),level:'nat'}};
 const el=(t,c,s)=>{const e=document.createElement(t);if(c)e.className=c;if(s)e.textContent=s;return e;};
 function say(t,warn,ms){clearTimeout(toT);const b=$('fToast');if(!t){b.classList.add('off');return;}b.firstElementChild.textContent=t;b.classList.toggle('warn',!!warn);b.classList.remove('off');toT=setTimeout(()=>b.classList.add('off'),ms||(warn?9000:5000));}
 const pause=()=>new Promise(r=>setTimeout(r,40));
@@ -31,10 +32,18 @@ function show(){
 $('fUndo').onclick=()=>{cur--;show();};$('fRedo').onclick=()=>{cur++;show();};
 
 /* ---------- Opciones ---------- */
-for(const[id,name]of F.ZONES){const b=el('button','pill',name);b.dataset.z=id;b.onclick=()=>{if(id==='all'){zones=new Set(['all']);}else{zones.delete('all');zones.has(id)?zones.delete(id):zones.add(id);if(!zones.size)zones.add('all');}opts();};$('fZones').append(b);}
-for(const[id,name]of F.LEVELS){const b=el('button','',name);b.dataset.l=id;b.onclick=()=>{level=id;opts();};$('fLevel').append(b);}
-function opts(){for(const b of $('fZones').children){const on=zones.has(b.dataset.z);b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);}for(const b of $('fLevel').children){const on=b.dataset.l===level;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);}$('fGo').disabled=!agree;$('fOk').checked=agree;}
-$('fOk').onchange=e=>{agree=e.target.checked;opts();};opts();
+const pressed=(b,on)=>{b.classList.toggle('on',on);b.setAttribute('aria-pressed',on);};
+function build(){ // zonas y niveles de lo que se esté editando
+  const h=mode==='hair',o=pick[mode],zs=$('fZones'),ls=$('fLevel');zs.replaceChildren();ls.replaceChildren();zs.scrollLeft=0;
+  for(const[id,name]of h?F.HAIR:F.ZONES){const b=el('button','pill',name);b.dataset.z=id;b.onclick=()=>{const z=o.zones;if(id==='all'){z.clear();z.add('all');}else{z.delete('all');z.has(id)?z.delete(id):z.add(id);if(!z.size)z.add(h?id:'all');}opts();};zs.append(b);}
+  for(const[id,name]of h?F.HLEVELS:F.LEVELS){const b=el('button','',name);b.dataset.l=id;b.onclick=()=>{o.level=id;opts();};ls.append(b);}
+  $('fNote').textContent=(h?'Al crear, se envía a OpenAI solo la zona de la cabeza.':'Al crear, la foto se envía a OpenAI.')+' Cada versión gasta saldo de tu cuenta.';opts();
+}
+function opts(){const o=pick[mode];for(const b of $('fZones').children)pressed(b,o.zones.has(b.dataset.z));for(const b of $('fLevel').children)pressed(b,b.dataset.l===o.level);for(const b of $('fMode').children)pressed(b,b.dataset.m===mode);$('fGo').disabled=!agree;$('fOk').checked=agree;}
+for(const b of $('fMode').children)b.onclick=()=>{if(mode===b.dataset.m)return;mode=b.dataset.m;build();if(mode==='hair'&&S2)look(S2.box);else look();};
+/* acerca la vista a una parte de la foto, o la vuelve a mostrar entera */
+function look(b){if(!b){V.k=1;V.x=V.y=0;}else{const r=stage.getBoundingClientRect(),s=Math.min(r.width/W,r.height/H);V.k=F.cl(Math.min(r.width/(b.w*s),r.height/(b.h*s)),1,6);V.x=-(b.x+b.w/2-W/2)*s*V.k;V.y=-(b.y+b.h/2-H/2)*s*V.k;}const e=$('fBox');e.style.transition='transform .45s cubic-bezier(.3,.7,.2,1)';fit();setTimeout(()=>{e.style.transition='';},480);}
+$('fOk').onchange=e=>{agree=e.target.checked;opts();};build();
 
 /* ---------- Abrir y salir ---------- */
 $('foto').addEventListener('change',async e=>{
@@ -43,9 +52,9 @@ $('foto').addEventListener('change',async e=>{
     const i=await F.pic(u),q=Math.min(1,F.MAXE/Math.max(i.naturalWidth,i.naturalHeight));if(Math.min(i.naturalWidth,i.naturalHeight)<320)throw new Error('chica');
     W=Math.round(i.naturalWidth*q);H=Math.round(i.naturalHeight*q);if(Math.max(W/H,H/W)>2.9)throw new Error('larga');A=F.mk(W,H);const c=F.X(A,1);c.imageSmoothingQuality='high';c.drawImage(i,0,0,W,H);
   }catch(err){const m=err.message==='chica'?'Esa foto es muy pequeña. Prueba con una de más calidad.':err.message==='larga'?'Esa foto es demasiado alargada. Recórtala y vuelve a probar.':'No puedo abrir esa imagen. Prueba con otra foto.';if(app.hidden)$('heroMsg').textContent=m;else say(m,true);return;}finally{URL.revokeObjectURL(u);}
-  S=null;vers=[];cur=-1;agree=false;saved=true;V.k=1;V.x=V.y=0;document.body.classList.remove('start');Hero.stop();app.hidden=false;opts();fit();show();say('');
+  S=S2=null;vers=[];cur=-1;agree=false;saved=true;V.k=1;V.x=V.y=0;document.body.classList.remove('start');Hero.stop();app.hidden=false;opts();fit();show();say('');
 });
-function leave(){app.hidden=true;A=null;S=null;vers=[];cur=-1;cv.width=cv.height=1;document.body.classList.add('start');Hero.go();}
+function leave(){app.hidden=true;A=null;S=S2=null;vers=[];cur=-1;cv.width=cv.height=1;document.body.classList.add('start');Hero.go();}
 $('fBack').onclick=()=>{if(saved||!vers.length)return leave();Ask('¿Salir sin guardar?','Se pierden las versiones que has creado.','Salir',leave);};
 
 /* ---------- Clave ---------- */
@@ -57,26 +66,49 @@ $('kNo').onclick=()=>$('kDlg').close();$('fKey').onclick=()=>keyDialog();
 
 /* ---------- Crear ---------- */
 $('fGo').onclick=()=>{if(!agree||Wait.open)return;const k=F.store.get('openai');if(!k)return keyDialog('',create);create();};
+/* cuerpo y pelo son capas independientes: cambiar una conserva la otra */
+function compose(body,hair){const c=F.mk(W,H),q=F.X(c);q.drawImage(body||A,0,0);if(hair)q.drawImage(hair.c,hair.x,hair.y);return c;}
 async function create(){
-  const me=ctl=new AbortController(),zs=new Set(zones),lv=level;say('');let tick=0,limit=0;
-  Wait.start(()=>{me.abort();clearInterval(tick);clearTimeout(limit);},F.TIPS);Wait.step('Preparando tu foto','',.03,.07);Wait.view(A,W,H);await pause();
+  const me=ctl=new AbortController(),m=mode,hair=m==='hair',zs=new Set(pick[m].zones),lv=pick[m].level,key=F.store.get('openai'),base=cur<0?{}:vers[cur];say('');let tick=0,limit=0;
+  const stop=()=>{clearInterval(tick);clearTimeout(limit);},gone=()=>me.signal.aborted;
+  Wait.start(()=>{me.abort();stop();},hair?F.HTIPS:F.TIPS);Wait.step('Preparando tu foto','',.03,.07);Wait.view(A,W,H);await pause();
+  /* envía, espera y devuelve la imagen de la IA al tamaño w x h */
+  const draw=async(src,w,h,edit,gw,gh,text,t1,t2)=>{
+    let t0=0;Wait.step(hair?'Enviando el primer plano':'Enviando la foto a la IA','',.19,.28);limit=setTimeout(()=>me.abort('tiempo'),260000);
+    const get=b=>F.pic('data:image/jpeg;base64,'+b).then(p=>{const c=F.mk(w,h),q=F.X(c,1);q.imageSmoothingQuality='high';q.drawImage(p,0,0,w,h);return c;});
+    const r=await F.ask(key,src,w,h,edit,gw,gh,text,me.signal,(b,i)=>{get(b).then(c=>{if(gone())return;Wait.view(c,w,h);Wait.step(t2,null,.5+.18*i,.92,.02);}).catch(()=>{});},
+      ()=>{t0=performance.now();const f=()=>Wait.step(null,'Llevo '+Math.round((performance.now()-t0)/1000)+' s. Suele tardar menos de 2 minutos.');Wait.step(t1,'',.3,.86,.022);f();tick=setInterval(f,1000);});
+    stop();if(gone())return null;const c=await get(r.b64);Wait.view(c,w,h);Wait.step('Encajándolo en tu foto',hair?'Tu cara vuelve a ser la original':'Tu cara y el fondo vuelven a ser los originales',.93,.99,.3);await pause();return {c,usage:r.usage};
+  };
+  const grid=(w,h)=>{const z=Math.min(1,448/Math.max(w,h));return [Math.round(w*z),Math.round(h*z)];};
   try{
-    if(!S){S=await Body.still(A,W,H,f=>Wait.loading(f));}if(me.signal.aborted)return;
-    if(!S.ok||!S.M){S=null;throw new F.AIError('No veo un cuerpo claro en esta foto. Prueba con otra en la que se te vea el torso.');}
-    Wait.view(A,W,H,S.k,S.M);
-    const z=Math.min(1,448/Math.max(W,H)),gw=Math.round(W*z),gh=Math.round(H*z),an=F.anatomy(S.k),sil=F.toGrid(S.M,W,H,gw,gh),hd=F.headMask(an,W,H,gw,gh),zn=F.zoneMask(an,zs,W,H,gw,gh),big=F.grow(sil.map(v=>v>.3?1:0),gw,gh,Math.round(Math.max(gw,gh)*.035)),edit=big.map((v,i)=>v*(1-hd[i])*zn[i]),still=big.map((v,i)=>Math.max(1-v,hd[i]));
-    Wait.step('Enviando la foto a la IA','',.19,.28);let t0=0;limit=setTimeout(()=>me.abort('tiempo'),260000);
-    const r=await F.ask(F.store.get('openai'),A,W,H,edit,gw,gh,F.prompt(zs,lv),me.signal,(b,i)=>{F.pic('data:image/jpeg;base64,'+b).then(p=>{if(me.signal.aborted)return;const c=F.mk(W,H);F.X(c).drawImage(p,0,0,W,H);Wait.view(c,W,H);Wait.step('Dibujando el músculo',null,.5+.18*i,.92,.02);}).catch(()=>{});},
-      ()=>{t0=performance.now();const f=()=>Wait.step(null,'Llevo '+Math.round((performance.now()-t0)/1000)+' s. Suele tardar menos de 2 minutos.');Wait.step('Esculpiendo el músculo','',.3,.86,.022);f();tick=setInterval(f,1000);});
-    clearInterval(tick);clearTimeout(limit);if(me.signal.aborted)return;
-    const im=await F.pic('data:image/jpeg;base64,'+r.b64),B=F.mk(W,H),bx=F.X(B,1);bx.imageSmoothingQuality='high';bx.drawImage(im,0,0,W,H);Wait.view(B,W,H);Wait.step('Encajándolo en tu foto','Tu cara y el fondo vuelven a ser los originales',.93,.99,.3);await pause();
-    const al=F.align(A,B,W,H,still,gw,gh);await pause();const MB=await Body.outline(al.c,W,H,S.k);if(me.signal.aborted)return;const o=F.blend(A,al.c,W,H,S.k,S.M,MB,zs);
-    vers.length=Math.min(vers.length,cur+1);vers.push({c:o.c,g:o.grain});if(vers.length>5)vers.shift();cur=vers.length-1;saved=false;show();
-    const m=F.money(r.usage);await Wait.done(true,'Listo');say(al.weak?'La IA ha movido algo el encuadre. Mira bien los bordes o crea otra versión.':m?'Versión lista. Ha costado '+m+' en tu cuenta de OpenAI.':'Versión lista.',al.weak,7000);
+    let v,al,usage;
+    if(hair){
+      if(!S2){
+        const k=await Body.head(A,W,H,f=>Wait.loading(f)),f=k&&F.headFrame(k);if(gone())return;
+        if(!f)throw new F.AIError('No encuentro bien la cabeza en esta foto. Prueba con una de frente, sin gorra y con buena luz.');
+        if(f.s<24)throw new F.AIError('Se te ve desde muy lejos para dibujar el pelo con detalle. Prueba con una foto más cercana.');
+        const b=F.headBox(f,W,H),c=F.mk(b.w,b.h);F.X(c,1).drawImage(A,-b.x,-b.y);f.E={x:f.E.x-b.x,y:f.E.y-b.y};S2={f,box:b,c,M:await Body.square(c,b.w,b.h)};
+      }
+      const {f,box:b,c}=S2,[gw,gh]=grid(b.w,b.h),zone=F.hairZone(f,b.w,b.h,gw,gh);if(gone())return;Wait.view(c,b.w,b.h,null,S2.M);
+      const r=await draw(c,b.w,b.h,zone.map(q=>q>.12?1:0),gw,gh,F.hairPrompt(zs,lv),'Dibujando el pelo','Afinando pelo a pelo');if(!r)return;usage=r.usage;
+      // primero se fija en la cara; si no hay bastantes detalles, en todo lo que no es pelo
+      al=F.align(c,r.c,b.w,b.h,F.faceZone(f,zone,b.w,b.h,gw,gh),gw,gh);if(al.weak||!al.n)al=F.align(c,r.c,b.w,b.h,F.grow(zone,gw,gh,4).map(q=>q<.02?1:0),gw,gh);await pause();
+      const MB=await Body.square(al.c,b.w,b.h);if(gone())return;const o=F.blend(c,al.c,b.w,b.h,S2.M,MB,{hair:{f,zone}});v={body:base.body||null,hair:{c:o.c,x:b.x,y:b.y},g:o.grain};
+    }else{
+      if(!S){S=await Body.still(A,W,H,f=>Wait.loading(f));}if(gone())return;
+      if(!S.ok||!S.M){S=null;throw new F.AIError('No veo un cuerpo claro en esta foto. Prueba con otra en la que se te vea el torso.');}
+      Wait.view(A,W,H,S.k,S.M);
+      const [gw,gh]=grid(W,H),an=F.anatomy(S.k),sil=F.toGrid(S.M,W,H,gw,gh),hd=F.headMask(an,W,H,gw,gh),zn=F.zoneMask(an,zs,W,H,gw,gh),big=F.grow(sil.map(v=>v>.3?1:0),gw,gh,Math.round(Math.max(gw,gh)*.035)),edit=big.map((v,i)=>v*(1-hd[i])*zn[i]),still=big.map((v,i)=>Math.max(1-v,hd[i]));
+      const r=await draw(A,W,H,edit,gw,gh,F.prompt(zs,lv),'Esculpiendo el músculo','Dibujando el músculo');if(!r)return;usage=r.usage;
+      al=F.align(A,r.c,W,H,still,gw,gh);await pause();const MB=await Body.outline(al.c,W,H,S.k);if(gone())return;const o=F.blend(A,al.c,W,H,S.M,MB,{k:S.k,zones:zs});v={body:o.c,hair:base.hair||null,g:o.grain};
+    }
+    v.c=compose(v.body,v.hair);v.al={n:al.n,moved:al.moved};vers.length=Math.min(vers.length,cur+1);vers.push(v);if(vers.length>5)vers.shift();cur=vers.length-1;saved=false;show();if(hair)look(S2.box);else look();
+    const p=F.money(usage);await Wait.done(true,'Listo');say(al.weak?'La IA ha movido algo el encuadre. Mira bien los bordes o crea otra versión.':p?'Versión lista. Ha costado '+p+' en tu cuenta de OpenAI.':'Versión lista.',al.weak,7000);
   }catch(e){
-    clearInterval(tick);clearTimeout(limit);if(me.signal.aborted&&me.signal.reason!=='tiempo')return;Wait.close();console.warn(e);
-    const m=me.signal.reason==='tiempo'?'Ha tardado demasiado y lo he parado. Vuelve a probar.':e instanceof F.AIError?e.message:'Algo ha fallado al crear la foto. Vuelve a probar. Código: '+String(e&&e.message||e).slice(0,60);
-    if(e&&e.fix==='key')keyDialog(m,create);else say(m,true,12000);
+    stop();const late=me.signal.reason==='tiempo';if(gone()&&!late)return;Wait.close();console.warn(e);
+    const t=late?'Ha tardado demasiado y lo he parado. Vuelve a probar.':hair&&e&&e.fix==='mod'?'OpenAI no acepta esta foto. Prueba con otra. No se ha cambiado nada.':e instanceof F.AIError?e.message:'Algo ha fallado al crear la foto. Vuelve a probar. Código: '+String(e&&e.message||e).slice(0,60);
+    if(e&&e.fix==='key')keyDialog(t,create);else say(t,true,12000);
   }
 }
 
@@ -87,5 +119,5 @@ $('fSave').onclick=async()=>{
   Download(f,n);saved=true;say('Guardada en Descargas.');
 };
 if(window.claude)$('fotoBtn').addEventListener('click',e=>{e.preventDefault();$('heroMsg').textContent='La foto con IA funciona en la app de tu pantalla de inicio.';});
-window.__foto={state:()=>({W,H,cur,n:vers.length,zones:[...zones],level}),orig:()=>A,out:()=>cur<0?A:vers[cur].c,body:()=>S,info:()=>vers[cur]&&vers[cur].g};
+window.__foto={state:()=>({W,H,cur,n:vers.length,mode,zones:[...pick[mode].zones],level:pick[mode].level}),orig:()=>A,out:()=>cur<0?A:vers[cur].c,body:()=>S,info:()=>vers[cur]&&[vers[cur].g,vers[cur].al],head:()=>S2,layers:()=>vers[cur]&&[!!vers[cur].body,!!vers[cur].hair]};
 }
