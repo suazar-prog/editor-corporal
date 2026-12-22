@@ -1,7 +1,7 @@
 /* Motor: plantillas de músculo, sombreadores WebGL y seguimiento de movimiento */
 'use strict';
 const Engine=(()=>{
-const NW=12,NM=6,TS=256;
+const NW=12,NM=6,NP=9,NC=4,TS=256,PT=512;
 
 /* ---------- Plantillas: relieves (mapas de altura) ---------- */
 const sst=(a,b,x)=>{x=Math.max(0,Math.min(1,(x-a)/(b-a)));return x*x*(3-2*x);};
@@ -129,7 +129,7 @@ function hero(cv,a){
         const q=Math.hypot(nx,ny,z),d=Math.max(0,(nx*L[0]+ny*L[1]+z*L[2])/q),hz=Math.pow(d,7)*.22;
         lum=(.035+d*.80+hz)*(1-Math.min(.6,cav*.5))*Math.min(1,(1-au)*W0*w*.35)*sst(.0,.12,v)*(1-sst(.80,1,v));
       }
-      D[i]=11+Math.min(1,lum*1.02)*232;D[i+1]=11+Math.min(1,lum*.93)*226;D[i+2]=12+Math.min(1,lum*.84)*218;D[i+3]=255;
+      D[i]=Math.min(1,lum*1.02)*243;D[i+1]=Math.min(1,lum*.93)*237;D[i+2]=Math.min(1,lum*.84)*230;D[i+3]=255;
     }
   }
   c.putImageData(im,0,0);
@@ -151,7 +151,9 @@ uniform sampler2D uTex,uMask,uAtlas,uPaint,uB1,uB2;
 uniform vec2 uRes,uCnt,uLight;
 uniform vec4 uA[${NW}],uB[${NW}];
 uniform vec4 uMA[${NM}],uMB[${NM}],uMC[${NM}];
-uniform vec4 uPA,uPB;
+uniform vec4 uPA[${NP}],uPB[${NP}],uCap[${NC}];
+uniform float uCapR[${NC}];
+uniform vec4 uRef;
 uniform vec3 uBody[6],uBgc[6];
 uniform float uProt,uHasMask,uInner,uRecog,uBias,uTol,uDebug,uShade,uSkinOnly,uGloss;
 float maskAt(vec2 p){
@@ -186,6 +188,10 @@ float shadeGate(vec3 c,vec2 p){
   if(uSkinOnly<0.5)return 1.0;
   if(uRecog>1.5&&uRecog<2.5&&uHasMask>0.5)return texture2D(uMask,p/uRes).r;
   if(uRecog>0.5&&uRecog<1.5&&uCnt.x>0.5)return smoothstep(-0.03,0.03,scoreC(c));
+  if(uRef.w>0.5){ // tono de piel medido en el propio cuerpo
+    vec3 a=c/(dot(c,vec3(0.333))+0.04),b=uRef.rgb/(dot(uRef.rgb,vec3(0.333))+0.04);
+    return 1.0-smoothstep(0.17,0.34,length(a-b));
+  }
   return skin(c);
 }
 vec2 zoneDisp(vec4 ZA,vec4 ZB,vec2 p,float mw){
@@ -213,30 +219,44 @@ void main(){
     }
   }
   if(uShade>0.5){
-    float s=0.0,det=0.0;
+    float s=0.0,det=0.0,oc=1.0;
+    for(int k=0;k<${NC};k++){
+      if(uCapR[k]>0.5){
+        vec2 a=uCap[k].xy,b=uCap[k].zw-a;float h=clamp(dot(p-a,b)/max(dot(b,b),1.0),0.0,1.0);
+        oc*=smoothstep(0.8,1.25,length(p-a-b*h)/uCapR[k]);
+      }
+    }
     for(int k=0;k<${NM};k++){
-      if(uMC[k].w>0.5){
+      if(uMC[k].w>0.01){
         float ca=cos(uMB[k].x),sa=sin(uMB[k].x);
         vec2 d=p-uMA[k].xy;
         vec2 u=vec2(ca*d.x+sa*d.y,-sa*d.x+ca*d.y)/uMA[k].zw;
         if(abs(u.x)<1.0&&abs(u.y)<1.0){
           u.x-=uMB[k].w*(1.0-u.x*u.x);
           u.x*=uMC[k].x;
-          vec2 tile=vec2(mod(uMB[k].y,4.0),floor(uMB[k].y/4.0+0.01));
+          float tid=mod(uMB[k].y,16.0),op=uMC[k].w*(uMB[k].y>15.5?oc:1.0);
+          vec2 tile=vec2(mod(tid,4.0),floor(tid/4.0+0.01));
           vec2 tu=clamp(u*0.5+0.5,0.006,0.994);
           vec4 t=mix(texture2D(uAtlas,(tile+tu)*0.25),texture2D(uAtlas,(tile+vec2(0.0,2.0)+tu)*0.25),uMC[k].y);
           vec2 g=(t.xy*255.0-128.0)/127.0;g.x*=uMC[k].x;
           vec2 gs=vec2(ca*g.x-sa*g.y,sa*g.x+ca*g.y);
           float lit=-dot(gs,uLight);
-          s+=(lit*0.42-t.z*0.52)*uMB[k].z*t.w;
-          det+=uMC[k].z*t.w;
+          s+=(lit*0.42-t.z*0.52)*uMB[k].z*t.w*op;
+          det+=uMC[k].z*t.w*op;
         }
       }
     }
-    if(uPB.y>0.5){
-      float ca=cos(uPB.x),sa=sin(uPB.x);
-      vec2 d=p-uPA.xy;vec2 u=vec2(ca*d.x+sa*d.y,-sa*d.x+ca*d.y)/uPA.zw;
-      if(abs(u.x)<1.0&&abs(u.y)<1.0){vec4 t=texture2D(uPaint,u*0.5+0.5);s+=t.g*0.8-t.r*0.95;}
+    for(int k=0;k<${NP};k++){
+      if(uPB[k].y>0.01){
+        float ca=cos(uPB[k].x),sa=sin(uPB[k].x);
+        vec2 d=p-uPA[k].xy;vec2 u=vec2(ca*d.x+sa*d.y,-sa*d.x+ca*d.y)/uPA[k].zw;
+        if(abs(u.x)<1.0&&abs(u.y)<1.0){
+          u.x-=uPB[k].z*(1.0-u.x*u.x);
+          vec2 tl=vec2(mod(float(k),3.0),floor(float(k)/3.0+0.01));
+          vec4 t=texture2D(uPaint,(tl+clamp(u*0.5+0.5,0.004,0.996))/3.0);
+          s+=(t.g*0.8-t.r*0.95)*uPB[k].y*(uPB[k].w>0.5?oc:1.0);
+        }
+      }
     }
     if(abs(s)+det>0.002){
       const vec3 LW=vec3(0.299,0.587,0.114);
@@ -284,6 +304,7 @@ function init(canvas){
   T={v:tex(),m:tex(),a:tex(),p:tex(),q0:tex(),b1:tex(),b2:tex()};fb=gl.createFramebuffer();
   gl.bindTexture(gl.TEXTURE_2D,T.a);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,TS*4,TS*4,0,gl.RGBA,gl.UNSIGNED_BYTE,atlas||buildAtlas());
+  gl.bindTexture(gl.TEXTURE_2D,T.p);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,PT*3,PT*3,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
   gl.useProgram(prog);
   ['uTex','uMask','uAtlas','uPaint','uB1','uB2'].forEach((u,i)=>gl.uniform1i(U[u],i));
   if(W)size(W,H);
@@ -293,6 +314,7 @@ function size(w,h){
   for(const t of [T.q0,T.b1,T.b2]){gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,qw,qh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);}
 }
 function upload(which,src){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,T[which]);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);}
+function tile(i,c){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,T.p);gl.texSubImage2D(gl.TEXTURE_2D,0,(i%3)*PT,Math.floor(i/3)*PT,gl.RGBA,gl.UNSIGNED_BYTE,c);}
 function blurPass(from,to,dx,dy){
   gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,to,0);
   gl.bindTexture(gl.TEXTURE_2D,from);gl.uniform2f(UB.uD,dx/W,dy/H);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
@@ -309,15 +331,18 @@ function draw(s){
   [T.v,T.m,T.a,T.p,T.b1,T.b2].forEach((t,i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);});
   const A=new Float32Array(NW*4),B=new Float32Array(NW*4),MA=new Float32Array(NM*4),MB=new Float32Array(NM*4),MC=new Float32Array(NM*4);
   s.warps.slice(0,NW).forEach((z,i)=>{A.set([z.cx,z.cy,mx(z.rx,1),mx(z.ry,1)],i*4);B.set([z.ang,z.sx,z.sy,z.free?2:1],i*4);});
-  s.muscles.slice(0,NM).forEach((z,i)=>{MA.set([z.cx,z.cy,mx(z.rx,1),mx(z.ry,1)],i*4);MB.set([z.ang,z.tile,z.k,z.turn],i*4);MC.set([z.flip,z.soft,z.detail,1],i*4);});
+  s.muscles.slice(0,NM).forEach((z,i)=>{MA.set([z.cx,z.cy,mx(z.rx,1),mx(z.ry,1)],i*4);MB.set([z.ang,z.tile+(z.tor?16:0),z.k,z.turn],i*4);MC.set([z.flip,z.soft,z.detail,z.o],i*4);});
   const bo=new Float32Array(18),bg=new Float32Array(18);
   s.body.forEach((c,i)=>bo.set(c,i*3));s.bg.forEach((c,i)=>bg.set(c,i*3));
   gl.uniform2f(U.uRes,W,H);gl.uniform4fv(U.uA,A);gl.uniform4fv(U.uB,B);
   gl.uniform4fv(U.uMA,MA);gl.uniform4fv(U.uMB,MB);gl.uniform4fv(U.uMC,MC);
   gl.uniform3fv(U.uBody,bo);gl.uniform3fv(U.uBgc,bg);gl.uniform2f(U.uCnt,s.body.length,s.bg.length);
   gl.uniform2f(U.uLight,Math.sin(s.light),-Math.cos(s.light));
-  const P=s.paint;
-  gl.uniform4f(U.uPA,P?P.cx:0,P?P.cy:0,P?P.rx:1,P?P.ry:1);gl.uniform4f(U.uPB,P?P.ang:0,P?1:0,0,0);
+  const PA=new Float32Array(NP*4).fill(1),PB=new Float32Array(NP*4),CA=new Float32Array(NC*4),CR=new Float32Array(NC);
+  s.paint.forEach(z=>{PA.set([z.cx,z.cy,mx(z.rx,1),mx(z.ry,1)],z.tile*4);PB.set([z.ang,z.o,z.turn,z.tor?1:0],z.tile*4);});
+  s.caps.slice(0,NC).forEach((c,i)=>{CA.set(c.slice(0,4),i*4);CR[i]=c[4];});
+  gl.uniform4fv(U.uPA,PA);gl.uniform4fv(U.uPB,PB);gl.uniform4fv(U.uCap,CA);gl.uniform1fv(U.uCapR,CR);
+  gl.uniform4f(U.uRef,...(s.ref||[0,0,0]),s.ref?1:0);
   const f={uProt:s.prot,uHasMask:s.hasMask?1:0,uInner:s.inner,uRecog:s.recog,uBias:.6+s.tol*1.2,uTol:.03+s.tol*.25,uDebug:s.debug?1:0,uShade:s.shade?1:0,uSkinOnly:s.skinOnly?1:0,uGloss:s.gloss};
   for(const k in f)gl.uniform1f(U[k],f[k]);
   gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
@@ -351,7 +376,7 @@ function lk(A,B,x,y,x2,y2,levels){
     for(let j=1;j<S-1;j++)for(let i=1;i<S-1;i++){const k=j*S+i,ix=(pa[k+1]-pa[k-1])/2,iy=(pa[k+S]-pa[k-S])/2;xx+=ix*ix;xy+=ix*iy;yy+=iy*iy;}
     xx+=1;yy+=1;
     const det=xx*yy-xy*xy;
-    for(let it=0;it<10;it++){
+    for(let it=0;it<7;it++){
       let bx=0,by=0;err=0;
       for(let j=1;j<S-1;j++)for(let i=1;i<S-1;i++){
         const k=j*S+i,e=pa[k]-bil(J,px+dx+i-R-1,py+dy+j-R-1);
@@ -378,7 +403,7 @@ const app=(M,p)=>({x:M.a*p.x-M.b*p.y+M.tx,y:M.b*p.x+M.a*p.y+M.ty});
 function robust(P,Q,near){
   const ok=[];for(let i=0;i<P.length;i++)if(Q[i])ok.push(i);
   if(ok.length<6)return null;let best=[];
-  for(let t=0;t<90;t++){
+  for(let t=0;t<60;t++){
     const i=ok[Math.random()*ok.length|0],j=ok[Math.random()*ok.length|0];if(i===j)continue;
     const M=fit(P,Q,[i,j]);if(!M)continue;
     const sc=Math.hypot(M.a,M.b);
@@ -391,7 +416,7 @@ function robust(P,Q,near){
 }
 /* Puntos con textura dentro de la elipse; prefiere los que son cuerpo */
 function pick(pyr,g,isBody){
-  const I=pyr[0],c=Math.cos(g.ang),s=Math.sin(g.ang),all=[],N=15;
+  const I=pyr[0],c=Math.cos(g.ang),s=Math.sin(g.ang),all=[],N=13;
   for(let j=0;j<N;j++)for(let i=0;i<N;i++){
     let bs=0,bp=null;
     for(let k=0;k<4;k++){
@@ -407,5 +432,5 @@ function pick(pyr,g,isBody){
   const body=isBody?all.filter(p=>isBody(p.x,p.y)):all;
   const L=body.length>=14?body:all;L.sort((a,b)=>b.e-a.e);return L.slice(0,90);
 }
-return {TPL,NW,NM,init,size,upload,draw,buildAtlas,thumb,hero,pyramid,lk,robust,pick,app};
+return {TPL,NW,NM,NP,PT,tile,init,size,upload,draw,buildAtlas,thumb,hero,pyramid,lk,robust,pick,app};
 })();

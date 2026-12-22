@@ -1,0 +1,253 @@
+/* Cuerpo: reconoce el esqueleto en todo el vídeo y convierte cada edición en algo pegado a una parte del cuerpo */
+'use strict';
+const Body=(()=>{
+const N=256,K=17,LS=5,RS=6,LE=7,RE=8,LW=9,RW=10,LH=11,RH=12,LK=13,RK=14;
+const cl=(v,a,b)=>v<a?a:v>b?b:v,ss=(a,b,x)=>{x=cl((x-a)/(b-a),0,1);return x*x*(3-2*x);};
+let tf,model,loading=null;const cc=document.createElement('canvas');cc.width=cc.height=N;const cx=cc.getContext('2d',{willReadFrequently:true});
+
+/* ---------- Detector ---------- */
+function load(prog){
+  if(!loading)loading=(async()=>{
+    tf=await import('./pose/tfjs.esm.js');await tf.setBackend('webgl');await tf.ready();
+    model=await tf.loadGraphModel('pose/movenet-thunder.json',{onProgress:f=>prog&&prog(f)});
+    tf.tidy(()=>model.execute(tf.zeros([1,N,N,3],'int32')));
+  })().catch(e=>{loading=null;throw e;});
+  return loading;
+}
+async function infer(src,W,H,box){
+  const b=box||{x:(W-Math.max(W,H))/2,y:(H-Math.max(W,H))/2,s:Math.max(W,H)},q=N/b.s;
+  cx.fillStyle='#000';cx.fillRect(0,0,N,N);cx.drawImage(src,-b.x*q,-b.y*q,W*q,H*q);
+  const r=tf.tidy(()=>model.execute(tf.cast(tf.expandDims(tf.browser.fromPixels(cc)),'int32'))),d=await r.data();r.dispose();
+  const o=new Float32Array(K*3);for(let i=0;i<K;i++){o[i*3]=d[i*3+1]*b.s+b.x;o[i*3+1]=d[i*3]*b.s+b.y;o[i*3+2]=d[i*3+2];}return o;
+}
+const good=k=>k&&(k[LS*3+2]+k[RS*3+2]+Math.max(k[LH*3+2],k[RH*3+2]))/3>.28;
+/* recorta alrededor de la persona: el modelo ve el cuerpo más grande y acierta mejor */
+function boxOf(k,W,H){
+  let a=1e9,b=1e9,c=-1e9,d=-1e9,n=0;for(let i=0;i<K;i++)if(k[i*3+2]>.25){a=Math.min(a,k[i*3]);c=Math.max(c,k[i*3]);b=Math.min(b,k[i*3+1]);d=Math.max(d,k[i*3+1]);n++;}
+  if(n<5)return null;const s=Math.min(Math.max(W,H),Math.max(c-a,d-b)*1.4);return {x:(a+c)/2-s/2,y:(b+d)/2-s/2,s};
+}
+async function detect(src,W,H,prev){
+  let box=good(prev)?boxOf(prev,W,H):null,k=await infer(src,W,H,box);
+  if(!box&&good(k)){box=boxOf(k,W,H);if(box)k=await infer(src,W,H,box);}else if(box&&!good(k))k=await infer(src,W,H,null);
+  return k;
+}
+
+/* ---------- Recorrido completo del vídeo ---------- */
+let T=null,run=0,ver=0,live=null;
+const fresh=(W,H,D)=>({W,H,D,t:[],k:[],g:[],s:null,R0:.68,done:false,frac:0,gw:0,gh:0,q:1});
+async function analyse(url,W,H,D,on){
+  const me=++run;T=fresh(W,H,D);live=null;ver++;E.clear();pyr.clear();
+  await load(f=>on('load',f));if(me!==run)return;
+  const fps=cl(560/D,6,20),q=T.q=Math.min(1,384/Math.max(W,H),Math.sqrt(8e7/(fps*D*W*H)));T.gw=Math.round(W*q);T.gh=Math.round(H*q);
+  const gc=document.createElement('canvas');gc.width=T.gw;gc.height=T.gh;const gx=gc.getContext('2d',{willReadFrequently:true});
+  const v=document.createElement('video');v.muted=true;v.playsInline=true;v.setAttribute('playsinline','');v.preload='auto';v.src=url;
+  v.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none';document.body.append(v);
+  const wait=(e,ms)=>new Promise(r=>{const f=()=>{clearTimeout(t);v.removeEventListener(e,f);r();},t=setTimeout(f,ms);v.addEventListener(e,f);});
+  const step=1/fps;let prev=null;
+  const take=async mt=>{
+    gx.drawImage(v,0,0,T.gw,T.gh);const d=gx.getImageData(0,0,T.gw,T.gh).data,g=new Uint8Array(T.gw*T.gh);for(let i=0;i<g.length;i++)g[i]=(d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8;
+    const k=await detect(v,W,H,prev);if(me!==run)return false;prev=k;
+    const n=T.t.length;if(n&&mt<=T.t[n-1]+1e-3)return true;
+    T.t.push(mt);T.k.push(k);T.g.push(g);T.frac=mt/D;if(T.t.length%8===0||T.t.length===2){smooth();on('run',T.frac);}return true;
+  };
+  try{
+    if(v.readyState<2)await wait('loadeddata',6000);
+    try{await v.play();v.pause();}catch(e){}
+    let sk=wait('seeked',1500);v.currentTime=0;await sk;await take(0);
+    let t0=performance.now();sk=wait('seeked',1500);v.currentTime=step;await sk;await take(step);const cost=(performance.now()-t0)/1000;
+    let last=step;
+    // si el dispositivo es rápido, reproduce y va tomando fotogramas; si no, avanza a saltos
+    if('requestVideoFrameCallback' in v&&cost<.16){
+      let played=true;try{v.playbackRate=1;await v.play();}catch(e){played=false;}
+      if(played){
+        let ema=.06,stall=0;
+        while(me===run&&!v.ended&&stall<2){
+          const mt=await new Promise(r=>{let dn=0;const f=x=>{if(!dn){dn=1;clearTimeout(to);r(x);}},to=setTimeout(()=>f(null),900);v.requestVideoFrameCallback((n,m)=>f(m.mediaTime));});
+          if(mt==null){if(v.ended)break;stall++;v.play().catch(()=>{});continue;}stall=0;if(mt-last<step*.75)continue;
+          const a=performance.now();if(!await take(mt))break;last=mt;ema=ema*.85+(performance.now()-a+16)/1000*.15;
+          const r=cl(step/ema*.9,.5,2);if(Math.abs(r-v.playbackRate)>.15)v.playbackRate=r;
+        }
+        v.pause();
+      }
+    }
+    // termina a saltos lo que falte
+    for(let t=last+step;me===run&&t<D-.02;t+=step){sk=wait('seeked',1500);v.currentTime=t;await sk;await new Promise(r=>requestAnimationFrame(r));if(!await take(Math.max(t,0)))break;}
+  }finally{v.pause();v.removeAttribute('src');v.load();v.remove();}
+  if(me!==run)return;T.done=true;T.frac=1;smooth();on('done',T.k.filter(good).length/Math.max(1,T.k.length));
+}
+/* quita saltos sueltos y suaviza sin retraso (se conoce el futuro) */
+function smooth(){
+  const n=T.t.length,o=T.s=new Array(n);for(let i=0;i<n;i++)o[i]=new Float32Array(K*3);
+  const sig=.085,med=a=>{a.sort((x,y)=>x-y);return a[a.length>>1];};
+  for(let j=0;j<K;j++){
+    const X=new Float32Array(n),Y=new Float32Array(n);
+    for(let i=0;i<n;i++){const a=[],b=[];for(let d=-2;d<=2;d++){const m=cl(i+d,0,n-1);if(T.k[m][j*3+2]>.12){a.push(T.k[m][j*3]);b.push(T.k[m][j*3+1]);}}
+      const x=T.k[i][j*3],y=T.k[i][j*3+1],mx=a.length?med(a):x,my=b.length?med(b):y,far=Math.hypot(x-mx,y-my)>Math.max(T.W,T.H)*.035;X[i]=far?mx:x;Y[i]=far?my:y;}
+    for(let i=0;i<n;i++){let a=0,b=0,s=0,w=0,ws=0;for(let d=-5;d<=5;d++){const m=i+d;if(m<0||m>=n)continue;const u=(T.t[m]-T.t[i])/sig,g=Math.exp(-u*u/2),c=T.k[m][j*3+2],z=g*(c*c+.002);a+=X[m]*z;b+=Y[m]*z;w+=z;s+=c*g;ws+=g;}
+      o[i][j*3]=a/w;o[i][j*3+1]=b/w;o[i][j*3+2]=s/ws;}
+  }
+  const R=[];for(const k of o){const f=raw(k,.68);if(f&&f.w>0&&f.conf>.4)R.push(f.w/f.L);}
+  if(R.length>5){R.sort((a,b)=>a-b);T.R0=cl(R[Math.floor(R.length*.8)],.5,.85);}
+  ver++;
+}
+function kps(t){
+  if(live&&Math.abs(live.t-t)<.25&&!covers(t))return live.k;
+  if(!T||!T.s||!covers(t))return null;const a=T.t,n=a.length;
+  if(t<=a[0])return T.s[0];if(t>=a[n-1])return T.s[n-1];
+  let l=0,h=n-1;while(h-l>1){const m=(l+h)>>1;if(a[m]<=t)l=m;else h=m;}
+  const p=T.s[l],q=T.s[h],dt=a[h]-a[l],u=(t-a[l])/dt,p0=T.s[Math.max(0,l-1)],q1=T.s[Math.min(n-1,h+1)],o=new Float32Array(K*3);
+  const t0=a[h]-a[Math.max(0,l-1)]||dt,t1=a[Math.min(n-1,h+1)]-a[l]||dt,u2=u*u,u3=u2*u;
+  for(let i=0;i<K*3;i++){const m0=(q[i]-p0[i])/t0*dt,m1=(q1[i]-p[i])/t1*dt;o[i]=i%3===2?p[i]+(q[i]-p[i])*u:(2*u3-3*u2+1)*p[i]+(u3-2*u2+u)*m0+(-2*u3+3*u2)*q[i]+(u3-u2)*m1;}
+  return o;
+}
+const covers=t=>!!T&&T.t.length>1&&(T.done||t<=T.t[T.t.length-1]+.03);
+const idx=t=>{const a=T.t;let l=0,h=a.length-1;while(h-l>1){const m=(l+h)>>1;if(a[m]<=t)l=m;else h=m;}return t-a[l]<a[h]-t?l:h;};
+
+/* ---------- Marco del cuerpo ---------- */
+function raw(k,R0){
+  const P=i=>({x:k[i*3],y:k[i*3+1],s:k[i*3+2]}),a=P(LS),b=P(RS),c=P(LH),d=P(RH),S={x:(a.x+b.x)/2,y:(a.y+b.y)/2};let H={x:(c.x+d.x)/2,y:(c.y+d.y)/2};
+  const sw=Math.hypot(a.x-b.x,a.y-b.y),hs=Math.max(c.s,d.s);
+  if(hs<.14){const n=sw||1,sg=a.x>b.x?1:-1;H={x:S.x-(a.y-b.y)/n*sg*sw/R0,y:S.y+(a.x-b.x)/n*sg*sw/R0};}
+  const dx=H.x-S.x,dy=H.y-S.y,L=Math.hypot(dx,dy);if(L<8)return null;
+  const ang=Math.atan2(dy,dx)-Math.PI/2,ex={x:Math.cos(ang),y:Math.sin(ang)};
+  return {P,S,H,L,ang,w:(a.x-b.x)*ex.x+(a.y-b.y)*ex.y,conf:(a.s+b.s+(hs<.14?.3:hs))/3,ex};
+}
+let mt=-1,mv=-1,mf=null;
+function frame(t){
+  if(t===mt&&mv===ver)return mf;mt=t;mv=ver;const k=kps(t);if(!k)return mf=null;
+  const R0=T?T.R0:.68,f=raw(k,R0);if(!f)return mf=null;
+  const U=f.U=Math.max(f.L,Math.abs(f.w)/R0);f.R0=R0;f.sc=cl(f.w/(f.U*R0*.86),-1,1);f.c=Math.max(.22,Math.abs(f.sc));
+  // hacia qué lado gira: lo dice la cabeza respecto a los hombros
+  let nx=0,nw=0;for(let i=0;i<5;i++){const p=f.P(i),w=(i?1:2)*p.s;nx+=((p.x-f.S.x)*f.ex.x+(p.y-f.S.y)*f.ex.y)*w;nw+=w;}
+  const side=nw>1?cl(nx/nw/(U*.12),-1,1):0;f.sn=Math.sqrt(1-f.c*f.c)*side*(f.sc>=0?1:-1);
+  f.vis=ss(.18,.32,f.conf);f.front=ss(.28,.62,f.sc);f.back=ss(.28,.62,-f.sc);return mf=f;
+}
+const SEG={AL:[LS,LE],AR:[RS,RE],FL:[LE,LW],FR:[RE,RW],GL:[LH,LK],GR:[RH,RK]};
+function seg(F,part){
+  const [i,j]=SEG[part],a=F.P(i);let b=F.P(j);
+  if(part[0]==='G'&&b.s<.2)b={x:a.x-F.ex.y*F.L*.85,y:a.y+F.ex.x*F.L*.85,s:a.s};
+  return {a,b,s:Math.min(a.s,b.s),l:Math.max(F.U*.1,Math.hypot(b.x-a.x,b.y-a.y))};
+}
+/* bíceps y tríceps cambian de lado al doblar el brazo */
+function flex(F,part,m){
+  if(!m||part[0]!=='A')return 0;const g=seg(F,part),w=F.P(part==='AL'?LW:RW);if(w.s<.25)return 0;
+  const ax=(g.b.x-g.a.x)/g.l,ay=(g.b.y-g.a.y)/g.l,bx=w.x-g.b.x,by=w.y-g.b.y,n=Math.hypot(bx,by)||1;return -(ax*by-ay*bx)/n*m*.055*F.U;
+}
+const depth=(F,X)=>{const A=.8*F.R0*F.U;return Math.abs(X)<A?.30*F.R0*F.U*(1-X*X/(A*A)):0;};
+const fx=(F,X)=>X*F.c+depth(F,X)*F.sn;
+function ifx(F,x){if(Math.abs(F.sn)<.02)return x/F.c;let a=-4*F.U,b=4*F.U;for(let i=0;i<26;i++){const m=(a+b)/2;if(fx(F,m)<x)a=m;else b=m;}return (a+b)/2;}
+const turned=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
+/* posición relativa a la parte del cuerpo -> píxeles, y al revés */
+function fwd(F,part,r,m){
+  if(part==='T'){
+    const l=fx(F,(r.u-r.r)*F.U),h=fx(F,(r.u+r.r)*F.U),c=fx(F,r.u*F.U),x=(l+h)/2,rx=Math.max(2,(h-l)/2),y=r.v*F.L;
+    return {cx:F.S.x+F.ex.x*x-F.ex.y*y,cy:F.S.y+F.ex.y*x+F.ex.x*y,rx,ry:r.q*F.L,ang:F.ang+r.a,turn:cl((c-x)/rx,-.45,.45),o:F.vis};
+  }
+  const g=seg(F,part),ang=Math.atan2(g.b.y-g.a.y,g.b.x-g.a.x)-Math.PI/2,c=Math.cos(ang),s=Math.sin(ang),x=r.u*F.U+flex(F,part,m),y=r.v*g.l;
+  return {cx:g.a.x+c*x-s*y,cy:g.a.y+s*x+c*y,rx:r.r*F.U,ry:r.q*g.l,ang:ang+r.a,turn:0,o:ss(.14,.3,g.s)*ss(.12,.24,g.l/F.U)};
+}
+function inv(F,part,g,m){
+  if(part==='T'){const dx=g.cx-F.S.x,dy=g.cy-F.S.y,x=F.ex.x*dx+F.ex.y*dy,y=-F.ex.y*dx+F.ex.x*dy,a=ifx(F,x-g.rx),b=ifx(F,x+g.rx);return {u:(a+b)/2/F.U,r:(b-a)/2/F.U,v:y/F.L,q:g.ry/F.L,a:turned(g.ang,F.ang)};}
+  const q=seg(F,part),ang=Math.atan2(q.b.y-q.a.y,q.b.x-q.a.x)-Math.PI/2,c=Math.cos(ang),s=Math.sin(ang),dx=g.cx-q.a.x,dy=g.cy-q.a.y;
+  return {u:(c*dx+s*dy-flex(F,part,m))/F.U,v:(-s*dx+c*dy)/q.l,r:g.rx/F.U,q:g.ry/q.l,a:turned(g.ang,ang)};
+}
+/* parte del cuerpo que hay debajo de un punto */
+function nearest(p,t,only){
+  const F=frame(t);if(!F)return null;let best='T',bd=1;
+  for(const [k,r,s0] of [['FL',.115,.05],['FR',.115,.05],['AL',.14,.12],['AR',.14,.12],['GL',.2,.12],['GR',.2,.12]]){
+    if(only&&!only.includes(k))continue;const g=seg(F,k);if(!only&&g.s<.25)continue;const dx=g.b.x-g.a.x,dy=g.b.y-g.a.y,u=cl(((p.x-g.a.x)*dx+(p.y-g.a.y)*dy)/(dx*dx+dy*dy||1),s0,1.12),d=Math.hypot(p.x-g.a.x-dx*u,p.y-g.a.y-dy*u)/(r*F.U);
+    if(d<bd||(only&&best==='T')){bd=d;best=k;}
+  }
+  return best;
+}
+/* brazos que pasan por delante del torso: ahí no se pinta el torso */
+function arms(t){
+  const F=frame(t);if(!F||F.sc<.05)return [];const o=[];
+  for(const [e,w] of [[LE,LW],[RE,RW]]){const a=F.P(e),b=F.P(w);if(Math.min(a.s,b.s)>.25)o.push([a.x,a.y,b.x+(b.x-a.x)*.32,b.y+(b.y-a.y)*.32,F.U*.095]);}
+  for(const k of ['AL','AR']){const g=seg(F,k);if(g.s>.25)o.push([g.a.x+(g.b.x-g.a.x)*.4,g.a.y+(g.b.y-g.a.y)*.4,g.b.x,g.b.y,F.U*.115]);}
+  return o;
+}
+
+/* ---------- Posición de una edición en el instante t ---------- */
+const E=new Map();               // corrección fina por movimiento de la piel
+const sig=j=>j.s||(j.s=j.id+'|'+j.part+'|'+(j.m||0)+'|'+j.kf.map(k=>[k.t,k.cx,k.cy,k.rx,k.ry,k.ang].map(v=>v.toFixed(3)).join()).join(';'));
+function rel(j,k){if(k._v===ver&&k._p===j.part)return k._r;const F=frame(k.t);if(!F)return null;const r=inv(F,j.part,k,j.m);for(const [n,v] of [['_r',r],['_v',ver],['_p',j.part]])Object.defineProperty(k,n,{value:v,writable:true,configurable:true,enumerable:false});return r;}
+const mix=(a,b,u)=>{const o={};for(const k in a)o[k]=k==='a'?a.a+turned(b.a,a.a)*u:a[k]+(b[k]-a[k])*u;return o;};
+function between(kf,t){let i=0;while(i<kf.length-1&&kf[i+1].t<=t)i++;const a=kf[i],b=kf[i+1];if(!b||t<=a.t)return [a,a,0];return [a,b,ss(0,1,(t-a.t)/(b.t-a.t))];}
+const plain=(k)=>({cx:k.cx,cy:k.cy,rx:k.rx,ry:k.ry,ang:k.ang});
+function base(j,t,one){
+  const [a,b,u]=one?[one,one,0]:between(j.kf,t);
+  if(j.part==='free'){const p=plain(a),q=plain(b),o={turn:0,o:1};for(const k in p)o[k]=p[k]+(q[k]-p[k])*u;return o;}
+  const F=frame(t);if(!F)return null;const ra=rel(j,a),rb=rel(j,b);if(!ra||!rb)return null;return fwd(F,j.part,u?mix(ra,rb,u):ra,j.m);
+}
+function where(j,t){
+  let g=base(j,t);if(!g){const k=between(j.kf,t)[0];return {...plain(k),turn:0,o:covers(t)?0:1,lost:covers(t)};}
+  const e=E.get(sig(j));if(e&&T){const a=T.t,n=e.length;let l=0,h=n-1;if(t<=a[0])h=0;else if(t>=a[n-1])l=h;else while(h-l>1){const m=(l+h)>>1;if(a[m]<=t)l=m;else h=m;}
+    const p=e[l],q=e[h],u=h===l?0:(t-a[l])/(a[h]-a[l]);if(p&&q){const f=i=>p[i]+(q[i]-p[i])*u,k=Math.exp(f(3));g={...g,cx:g.cx+f(0),cy:g.cy+f(1),ang:g.ang+f(2),rx:g.rx*k,ry:g.ry*k};}}
+  return g;
+}
+
+/* ---------- Ajuste fino: sigue la textura de la piel, con el esqueleto como guía ---------- */
+let queue=[],busy=false,tick=0;const pyr=new Map();
+function P(i){let p=pyr.get(i);if(!p){p=Engine.pyramid(T.g[i],T.gw,T.gh);pyr.set(i,p);if(pyr.size>6)pyr.delete(pyr.keys().next().value);}return p;}
+const simOf=(a,b)=>{const s=b.ry/a.ry,d=b.ang-a.ang,A=Math.cos(d)*s,B=Math.sin(d)*s;return {a:A,b:B,tx:b.cx-A*a.cx+B*a.cy,ty:b.cy-B*a.cx-A*a.cy};};
+const mul=(M,N)=>({a:M.a*N.a-M.b*N.b,b:M.b*N.a+M.a*N.b,tx:M.a*N.tx-M.b*N.ty+M.tx,ty:M.b*N.tx+M.a*N.ty+M.ty});
+const pause=()=>new Promise(r=>setTimeout(r,0));
+async function follow(j,key,dir,stop,mine){
+  const q=T.q,out=new Map(),sm=g=>({cx:g.cx*q,cy:g.cy*q,rx:g.rx*q,ry:g.ry*q,ang:g.ang}),reg=j.region||(g=>g);
+  let i=idx(key.t),b0=base(j,T.t[i],key);if(!b0)return out;let cur={...sm(b0)};out.set(i,[0,0,0,0]);
+  let ref=i,G0={...cur},M={a:1,b:0,tx:0,ty:0},Pt=null,F0=frame(T.t[i]),bad=0,e=[0,0,0,0];const free=j.part==='free';
+  const seeds=()=>{const t=T.t[i],A=free||j.part!=='T'?[]:arms(t);let p=Engine.pick(P(i),reg(cur));if(A.length)p=p.filter(o=>!A.some(c=>{const dx=c[2]-c[0],dy=c[3]-c[1],u=cl(((o.x/q-c[0])*dx+(o.y/q-c[1])*dy)/(dx*dx+dy*dy||1),0,1);return Math.hypot(o.x/q-c[0]-dx*u,o.y/q-c[1]-dy*u)<c[4]*1.1;}));return p.slice(0,48);};
+  Pt=seeds();
+  while(i!==stop&&i+dir>=0&&i+dir<T.t.length){
+    if(!mine())return null;if(performance.now()-tick>11){await pause();tick=performance.now();if(!mine())return null;}
+    const pi=i,p0=base(j,T.t[pi],key);i+=dir;const t=T.t[i],b=base(j,t,key),dt=Math.abs(t-T.t[pi]);
+    if(!b||!p0){e=[0,0,0,0];out.set(i,e);Pt=null;continue;}
+    const s1=sm(b),D=free?{a:1,b:0,tx:0,ty:0}:simOf(sm(p0),s1),F=frame(t),U=(free?T.H*.4:F.U)*q;
+    const ok=free||(b.o>.4&&(j.part!=='T'||Math.abs(F.sc-F0.sc)<.22));let hit=false;
+    if(!Pt&&ok){const g={...s1,cx:s1.cx+e[0]*q,cy:s1.cy+e[1]*q};cur=g;ref=i;G0={...g};M={a:1,b:0,tx:0,ty:0};F0=F;Pt=seeds();out.set(i,e=e.map(v=>v*Math.exp(-dt/.35)));continue;}
+    if(ok&&Pt&&Pt.length>=8){
+      const A=P(pi),B=P(i),Mp=mul(D,M),Q=Pt.map(p=>{const f=Engine.app(M,p),g=Engine.app(Mp,p),r=Engine.lk(A,B,f.x,f.y,g.x,g.y,3);return r&&r.err<13?r:null;}),r=Engine.robust(Pt,Q,Mp);
+      if(r&&r.n>=Math.max(7,Pt.length*.3)){const c=Engine.app(r.M,{x:G0.cx,y:G0.cy}),d=Engine.app(Mp,{x:G0.cx,y:G0.cy});
+        if(free||Math.hypot(c.x-d.x,c.y-d.y)<U*(.05+.25*dt)){M=r.M;hit=true;
+          const R=P(ref),Q2=Pt.map(p=>{const g=Engine.app(M,p),z=Engine.lk(R,B,p.x,p.y,g.x,g.y,1);return z&&z.err<11&&Math.hypot(z.x-g.x,z.y-g.y)<2.5?z:null;}),z=Engine.robust(Pt,Q2,M);if(z&&z.n>=Math.max(8,Pt.length*.4)){M=z.M;bad=0;}else bad++;}}
+    }
+    if(!hit){M=mul(D,M);bad+=2;}
+    const c=Engine.app(M,{x:G0.cx,y:G0.cy}),k=Math.hypot(M.a,M.b);let ex=c.x-s1.cx,ey=c.y-s1.cy,ea=turned(G0.ang+Math.atan2(M.b,M.a),s1.ang),ek=Math.log(k*G0.ry/s1.ry);
+    if(!free){
+      // la piel manda, pero sin alejarse del esqueleto más de un margen
+      const lim=(v,m,r)=>{const a=Math.abs(v);return a>m?v*(1-r*(1-m/a)):v;},r=1-Math.exp(-dt/.35),n=Math.hypot(ex,ey),L=U*.05;
+      if(n>L){const f=1-r*(1-L/n);ex*=f;ey*=f;}ea=lim(ea,.09,r);ek=lim(ek,.07,r);
+      if(!hit||!ok){const f=Math.exp(-dt/(ok?.9:.3));ex*=f;ey*=f;ea*=f;ek*=f;}
+    }
+    e=[ex/q,ey/q,ea,ek];out.set(i,e);cur={cx:s1.cx+ex,cy:s1.cy+ey,ang:s1.ang+ea,rx:s1.rx*Math.exp(ek),ry:s1.ry*Math.exp(ek)};
+    M=simOf(G0,{...cur,ry:G0.ry*Math.exp(ek)*s1.ry/G0.ry});
+    if(!ok)Pt=null;else if(bad>5){ref=i;G0={...cur};M={a:1,b:0,tx:0,ty:0};F0=F;Pt=seeds();bad=0;}
+  }
+  return out;
+}
+async function refine(j,mine){
+  const n=T.t.length,kf=j.kf,R=new Array(n).fill(null);
+  for(let a=0;a<kf.length;a++){
+    const lo=a?idx(kf[a-1].t):0,hi=a<kf.length-1?idx(kf[a+1].t):n-1;
+    for(const [d,s] of [[1,hi],[-1,lo]]){const m=await follow(j,kf[a],d,s,mine);if(!m)return null;
+      m.forEach((e,i)=>{const t=T.t[i];let w=1;if(d>0&&a<kf.length-1)w=1-ss(0,1,(t-kf[a].t)/(kf[a+1].t-kf[a].t));if(d<0&&a)w=ss(0,1,(t-kf[a-1].t)/(kf[a].t-kf[a-1].t));if(i===idx(kf[a].t)&&d<0)return;const r=R[i]||(R[i]=[0,0,0,0]);for(let c=0;c<4;c++)r[c]+=e[c]*w;});}
+  }
+  const o=R.map((_,i)=>{const s=[0,0,0,0];let w=0;for(let d=-3;d<=3;d++){const r=R[i+d];if(!r)continue;const u=(T.t[i+d]-T.t[i])/.07,g=Math.exp(-u*u/2);w+=g;for(let c=0;c<4;c++)s[c]+=r[c]*g;}return w?s.map(v=>v/w):[0,0,0,0];});
+  return o;
+}
+let jobs=[];
+/* pide el ajuste fino de una lista de ediciones; se cancela y repite solo lo que cambie */
+function polish(list){jobs=list;if(!busy)pump();}
+async function pump(){
+  busy=true;try{for(;;){
+    if(!T||!T.done)break;const me=run,j=jobs.find(x=>!E.has(sig(x)));if(!j)break;const s=sig(j);
+    let r=null;try{r=await refine(j,()=>me===run&&jobs.some(x=>sig(x)===s));}catch(e){console.error(e);r=T.t.map(()=>[0,0,0,0]);}
+    if(r){E.set(s,r);if(E.size>60)E.delete(E.keys().next().value);}else await pause();
+  }}finally{busy=false;}
+}
+const pending=()=>!!T&&T.done&&jobs.some(j=>!E.has(sig(j)));
+async function look(src,W,H,t){await load();const k=await detect(src,W,H,live&&live.k);if(good(k)){live={t,k};ver++;}else if(live){live=null;ver++;}return !!live;}
+return {load,analyse,job:j=>j,get ready(){return !!model;},look,frame,where,nearest,arms,fwd,inv,polish,pending,covers,seg,kps,
+  get done(){return !!T&&T.done;},get frac(){return T?T.frac:0;},get version(){return ver;},get found(){return !!T&&T.k.some(good);},get T(){return T;},stop(){run++;T=null;live=null;ver++;jobs=[];E.clear();pyr.clear();}};
+})();
