@@ -84,12 +84,12 @@ const polish=()=>Body.polish([...S.items.filter(i=>i.part).map(job),...Object.ke
 /* ---------- Reconocer el cuerpo ---------- */
 let bodyState='load',skinRef=null,looking=false,lookT=-1,loadF=0;
 async function startBody(url){
-  bodyState='load';skinRef=null;lookT=-1;loadF=0;chip();Wait.loading(0);
+  bodyState='load';skinRef=null;lookT=-1;loadF=0;chip();Wait.loading(0);await trial();if(video.src!==url)return;
   try{
     await Body.analyse(url,W,H,video.duration||1,(k,f,x)=>{
       if(k==='frame')return Wait.frame(f,x);
       if(k==='load'){loadF=f;Wait.loading(f);}else if(k==='run'){bodyState='run';if(!skinRef)measureSkin();resolve();}
-      else{bodyState=f>.12?'done':'none';resolve();const ok=f>.12;Wait.done(ok).then(()=>{if(video.src!==url)return;const b=$('cvbox');b.style.display='none';b.offsetHeight;b.style.display='';fitView();checkT=0;fine=0;if(why.trim())say(why,true,true);else say(ok?'Listo. Elige qué quieres mejorar.':'No veo un cuerpo claro en este vídeo. Las ediciones seguirán la textura de la zona.',!ok);polish();});}
+      else{bodyState=f>.12?'done':'none';resolve();const ok=f>.12;Wait.done(ok).then(()=>{if(video.src!==url)return;const b=$('cvbox');b.style.display='none';b.offsetHeight;b.style.display='';fitView();checkT=0;fine=0;if(why.trim())say(why,true,true);else if(Engine.report&&!told){told=true;say('Uso el modo compatible con tu móvil. Si algo se ve raro, mándame una captura de esto: '+code('C'),false,true);setTimeout(()=>say(''),20000);}else say(ok?'Listo. Elige qué quieres mejorar.':'No veo un cuerpo claro en este vídeo. Las ediciones seguirán la textura de la zona.',!ok);polish();});}
       chip();if($('exp').open&&!exporting)expUI();
     });
   }catch(e){console.error(e);if(video.src!==url)return;Wait.close();if(!Body.done){bodyState='none';say('No he podido cargar el reconocimiento del cuerpo. Revisa la conexión y vuelve a abrir el vídeo.',true);resolve();}chip();}
@@ -377,15 +377,21 @@ function watch(){
 }
 function filmLight(t){const n=frames.length,f=n&&frames[Math.min(n-1,Math.floor(t/(video.duration||1)*n))];if(!f)return 0;px4.drawImage(f,0,0,4,4);const d=px4.getImageData(0,0,4,4).data;let m=0;for(let i=0;i<64;i++)if(i%4<3)m+=d[i];return m/48;}
 function repair(last){
-  if(step>2)return;badN=0;fine=0;step=last?3:step+1;console.warn('visor: reparación',step,Engine.fault(),Engine.lost());
-  if(step===1)via='2d';else if(step===2)rebuild();
-  else if(step===3){document.body.classList.add('crudo');why=('No puedo dibujar los cambios en este vídeo. Hazme una captura de este mensaje. Código: '+[last?'V':'G',Engine.lost()?'L':'',Engine.fault(),video.videoWidth+'x'+video.videoHeight,video.readyState,(navigator.userAgent.match(/OS (\d+_\d+)/)||[])[1]||'?'].join('-'));say(why,true,true);}
+  if(step>3)return;badN=0;fine=0;step=last?4:step+1;const er=Engine.fault();if(er)faults.push(step+':'+er);console.warn('visor: reparación',step,er,Engine.lost(),Engine.levels);
+  if(step===1)via='2d';else if(step===2)Engine.safer();else if(step===3)rebuild();
+  else{document.body.classList.add('crudo');why='No puedo dibujar los cambios en este vídeo. Hazme una captura de este mensaje. Código: '+code(last?'V':'G');say(why,true,true);}
 }
+/* resumen técnico para poder diagnosticar un móvil que no tengo delante */
+let faults=[],told=false;
+const code=k=>[k,Engine.lost()?'L':'ok',Engine.levels,Engine.report||'0',faults.join(',')||'0',video.videoWidth+'x'+video.videoHeight,video.readyState,((navigator.userAgent.match(/OS (\d+_\d+)/)||[])[1]||'?').replace('_','.')].join(' / ');
+let tested=null;
+/* prueba los programas gráficos una vez por lienzo, con la pantalla de carga delante */
+async function trial(){if(tested===gcv)return;try{await Engine.check();tested=gcv;}catch(e){console.warn(e);}}
 /* lienzo nuevo: el de siempre sigue debajo del dedo, pero dibuja otro */
 function rebuild(){
   const n=document.createElement('canvas');n.className='gl';n.width=W||2;n.height=H||2;n.setAttribute('aria-hidden','true');
   const old=gcv;gcv=n;guard(n);if(old!==cv)old.remove();$('cvbox').insertBefore(n,cv);cv.style.opacity=0;
-  try{Engine.init(n,true);for(let i=0;i<9;i++)if(tBase[i])dirty.add(i);ready=!!(W&&video.videoWidth);}catch(e){ready=!!W;step=2;repair();}
+  try{Engine.init(n,true);for(let i=0;i<9;i++)if(tBase[i])dirty.add(i);ready=!!(W&&video.videoWidth);}catch(e){ready=!!W;step=3;repair();}
 }
 function guard(c){
   c.addEventListener('webglcontextlost',e=>{if(c!==gcv)return;e.preventDefault();ready=false;clearTimeout(lostT);lostT=setTimeout(()=>{if(c===gcv&&Engine.lost())rebuild();},1300);});
