@@ -102,12 +102,35 @@ function buildAtlas(){
   atlas=out;return out;
 }
 function thumb(cv,ti){
-  const s=cv.width=cv.height=96,c=cv.getContext('2d'),im=c.createImageData(s,s),n=TS;
-  for(let y=0;y<s;y++)for(let x=0;x<s;x++){
-    const X=Math.floor(x/s*n),Y=Math.floor(y/s*n),o=(((ti>>2)*n+Y)*n*4+(ti%4)*n+X)*4;
+  const s=cv.width=156,q=cv.height=176,c=cv.getContext('2d'),im=c.createImageData(s,q),n=TS;
+  for(let y=0;y<q;y++)for(let x=0;x<s;x++){
+    const X=Math.floor(x/s*n),Y=Math.floor(y/q*n),o=(((ti>>2)*n+Y)*n*4+(ti%4)*n+X)*4;
     const gy=(atlas[o+1]-128)/127,gx=(atlas[o]-128)/127,m=atlas[o+3]/255;
-    const k=((gy*.8+gx*.3)*.55-atlas[o+2]/255*.5)*m,f=Math.exp(k),i=(y*s+x)*4;
+    const k=((gy*.8+gx*.3)*.55-atlas[o+2]/255*.5)*m,f=Math.exp(k*1.25)*(1.06-.34*Math.pow(Math.hypot(x/s-.42,(y/q-.32)*.9),1.6)*2),i=(y*s+x)*4;
     im.data[i]=Math.min(255,196*Math.pow(f,.9));im.data[i+1]=Math.min(255,146*Math.pow(f,1.1));im.data[i+2]=Math.min(255,118*Math.pow(f,1.2));im.data[i+3]=255;
+  }
+  c.putImageData(im,0,0);
+}
+
+/* Portada: torso esculpido con los mismos relieves del editor, iluminado desde el ángulo a */
+function hero(cv,a){
+  const w=cv.width,h=cv.height,c=cv.getContext('2d'),im=c.createImageData(w,h),D=im.data,n=TS;
+  const samp=(ti,u,v)=>{if(u<=-1||u>=1||v<=-1||v>=1)return null;const o=((((ti>>2)+2)*n+((v*.5+.5)*n|0))*n*4+(ti%4)*n+((u*.5+.5)*n|0))*4;return o;};
+  const prof=[[0,.30],[.06,.33],[.115,.60],[.17,.90],[.24,.965],[.33,.93],[.45,.80],[.58,.70],[.68,.69],[.78,.745],[.9,.80],[1,.80]];
+  const hw=y=>{let i=1;while(i<prof.length-1&&prof[i][0]<y)i++;const p=prof[i-1],q=prof[i],t=Math.max(0,Math.min(1,(y-p[0])/(q[0]-p[0]))),s=t*t*(3-2*t);return p[1]+(q[1]-p[1])*s;};
+  const L=[Math.sin(a)*.86,-Math.cos(a)*.62,.50],LAY=[[2,.335,.86,.145,1],[0,.60,.50,.21,1],[1,.63,.73,.20,.75]];
+  for(let y=0;y<h;y++){
+    const v=y/h,W0=hw(v)*.80;
+    for(let x=0;x<w;x++){
+      const X=x/w*2-1,u=X/W0,i=(y*w+x)*4;let lum=0;const au=Math.abs(u);
+      if(au<1){
+        const z=Math.sqrt(1-au*au*.96);let nx=u*.78,ny=-.05-.5*(1-sst(.10,.22,v)),cav=0;
+        for(const [ti,cy,rx,ry,k] of LAY){const o=samp(ti,X/(rx*.80),(v-cy)/ry);if(o==null)continue;const m=atlas[o+3]/255*k;nx-=(atlas[o]-128)/127*m*.62;ny-=(atlas[o+1]-128)/127*m*.62;cav+=atlas[o+2]/255*m;}
+        const q=Math.hypot(nx,ny,z),d=Math.max(0,(nx*L[0]+ny*L[1]+z*L[2])/q),hz=Math.pow(d,7)*.22;
+        lum=(.035+d*.80+hz)*(1-Math.min(.6,cav*.5))*Math.min(1,(1-au)*W0*w*.35)*sst(.0,.12,v)*(1-sst(.80,1,v));
+      }
+      D[i]=11+Math.min(1,lum*1.02)*232;D[i+1]=11+Math.min(1,lum*.93)*226;D[i+2]=12+Math.min(1,lum*.84)*218;D[i+3]=255;
+    }
   }
   c.putImageData(im,0,0);
 }
@@ -384,5 +407,5 @@ function pick(pyr,g,isBody){
   const body=isBody?all.filter(p=>isBody(p.x,p.y)):all;
   const L=body.length>=14?body:all;L.sort((a,b)=>b.e-a.e);return L.slice(0,90);
 }
-return {TPL,NW,NM,init,size,upload,draw,buildAtlas,thumb,pyramid,lk,robust,pick,app};
+return {TPL,NW,NM,init,size,upload,draw,buildAtlas,thumb,hero,pyramid,lk,robust,pick,app};
 })();
