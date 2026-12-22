@@ -32,9 +32,51 @@ async function detect(src,W,H,prev){
   return k;
 }
 
+/* ---------- Referencias que no dependen del detector ----------
+   Borde izquierdo y derecho del torso a varias alturas y línea donde acaba la piel (pantalón).
+   Se miden en la imagen, así que no se mueven aunque suban los brazos. */
+const LV=[.34,.42,.5,.58,.66,.74,.82,.9];
+function outline(d,w,h,q,k){
+  if(!good(k))return null;const f=raw(k,.7);if(!f)return null;const U=f.L,S=f.S,ex=f.ex,ey={x:-ex.y,y:ex.x};
+  const at=(u,v)=>{const x=Math.round((S.x+ex.x*u*U+ey.x*v*U)*q),y=Math.round((S.y+ex.y*u*U+ey.y*v*U)*q);if(x<0||y<0||x>=w||y>=h)return null;const i=(y*w+x)*4,m=(d[i]+d[i+1]+d[i+2])/3+10;return [d[i]/m,d[i+1]/m,d[i+2]/m,m];};
+  const C=[[],[],[],[]];for(let u=-.14;u<=.141;u+=.04)for(let v=.3;v<=.72;v+=.03){const c=at(u,v);if(c)c.forEach((x,i)=>C[i].push(x));}
+  if(C[0].length<40)return null;const R=C.map(a=>a.sort((x,y)=>x-y)[a.length>>1]);
+  const inn=c=>c&&Math.hypot(c[0]-R[0],c[1]-R[1],c[2]-R[2])<.23&&c[3]>R[3]*.3&&c[3]<R[3]*2.6;
+  const px=1/(U*q),run=Math.max(3,Math.round(.035/px)),e=[];
+  for(const v of LV){
+    const side=g=>{let n=0;for(let u=.06;u<.5;u+=px){if(inn(at(g*u,v)))n=0;else if(++n>=run)return g*(u-(n-1)*px);}return null;};
+    const l=side(-1),r=side(1);e.push(l!=null&&r!=null&&r-l>.24&&r-l<.86?[(l+r)/2,r-l]:null);
+  }
+  const b=[];for(let u=-.1;u<=.101;u+=.04){let n=0,z=null;for(let v=.55;v<1.35;v+=px){if(inn(at(u,v)))n=0;else if(++n>=run*1.6){z=v-(n-1)*px;break;}}if(z!=null)b.push(z);}
+  b.sort((x,y)=>x-y);return {e,b:b.length>=4&&b[b.length-1]-b[0]<.12?b[b.length>>1]:null};
+}
+const lift=(k,f)=>{const g=(s,e)=>k[e*3+2]<.2?0:cl(((k[s*3]-k[e*3])*-f.ex.y+(k[s*3+1]-k[e*3+1])*f.ex.x)/f.L/.55+1,0,1.2);return (g(LS,LE)+g(RS,RE))/2;};
+/* hombros y caderas corregidos con esas referencias */
+function anchor(){
+  const n=T.t.length,F=T.k.map((k,i)=>good(k)?raw(k,T.R0):null),V=new Array(n);
+  for(let i=0;i<n;i++){
+    const o=T.o[i],f=F[i];if(!o||!f)continue;let p=null;
+    // línea media: recta por los centros del torso a cada altura
+    let a=.5,b=.5,c=.5,x=0,y=0,m=0;LV.forEach((v,j)=>{if(!o.e[j])return;const u=o.e[j][0];a+=(1-v)*(1-v);b+=v*v;c+=v*(1-v);x+=u*(1-v);y+=u*v;m++;});c-=.5;
+    if(m>=4){const D=a*b-c*c;p=[(x*b-y*c)/D,(y*a-x*c)/D];}
+    V[i]={p,b:o.b};
+  }
+  // cada referencia se compara con su valor habitual: solo cuenta lo que cambia
+  const med=a=>{a=a.filter(v=>v!=null).sort((x,y)=>x-y);return a.length>4?a[a.length>>1]:null;};
+  const front=i=>F[i]&&F[i].w>0,M=[true,false].map(z=>({s:med(V.map((v,i)=>v&&v.p&&front(i)===z?v.p[0]:null)),h:med(V.map((v,i)=>v&&v.p&&front(i)===z?v.p[1]:null)),b:med(V.map((v,i)=>v&&v.b!=null&&front(i)===z?v.b:null))}));
+  const E3=[[],[],[]];
+  for(let i=0;i<n;i++){const v=V[i],m=M[front(i)?0:1];E3[0].push(v&&v.p&&m.s!=null?cl(v.p[0]-m.s,-.1,.1):null);E3[1].push(v&&v.p&&m.h!=null?cl(v.p[1]-m.h,-.1,.1):null);E3[2].push(v&&v.b!=null&&m.b!=null&&Math.abs(v.b-m.b)<.16?v.b-m.b:null);}
+  const fill=a=>a.map((v,i)=>{if(v!=null)return v;let s=0,w=0;for(const d of [-1,1])for(let j=i;j>=0&&j<n;j+=d){const u=(T.t[j]-T.t[i])/.35;if(Math.abs(u)>3)break;if(a[j]==null)continue;const g=Math.exp(-u*u/2);s+=a[j]*g;w+=g;}return w>.02?s/w*Math.min(1,w):0;});
+  const [es,eh,eb]=E3.map(fill);T.cov=[E3[1].filter(v=>v!=null).length/n,E3[2].filter(v=>v!=null).length/n];
+  return F.map((f,i)=>{
+    if(!f)return null;const ex=f.ex,ey={x:-ex.y,y:ex.x},up=lift(T.k[i],f)*.05,L=f.L;
+    return [f.S.x+ex.x*es[i]*L+ey.x*up*L,f.S.y+ex.y*es[i]*L+ey.y*up*L,f.H.x+ex.x*eh[i]*L+ey.x*eb[i]*L,f.H.y+ex.y*eh[i]*L+ey.y*eb[i]*L];
+  });
+}
+
 /* ---------- Recorrido completo del vídeo ---------- */
 let T=null,run=0,ver=0,live=null;
-const fresh=(W,H,D)=>({W,H,D,t:[],k:[],g:[],s:null,R0:.68,done:false,frac:0,gw:0,gh:0,q:1});
+const fresh=(W,H,D)=>({W,H,D,t:[],k:[],g:[],o:[],s:null,R0:.68,done:false,frac:0,gw:0,gh:0,q:1});
 async function analyse(url,W,H,D,on){
   const me=++run;T=fresh(W,H,D);live=null;ver++;E.clear();pyr.clear();
   await load(f=>on('load',f));if(me!==run)return;
@@ -44,11 +86,12 @@ async function analyse(url,W,H,D,on){
   v.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none';document.body.append(v);
   const wait=(e,ms)=>new Promise(r=>{const f=()=>{clearTimeout(t);v.removeEventListener(e,f);r();},t=setTimeout(f,ms);v.addEventListener(e,f);});
   const step=1/fps;let prev=null;
+  const sq=Math.min(1,960/Math.max(W,H)),sc=document.createElement('canvas');sc.width=Math.round(W*sq);sc.height=Math.round(H*sq);const sx=sc.getContext('2d');
   const take=async mt=>{
-    gx.drawImage(v,0,0,T.gw,T.gh);const d=gx.getImageData(0,0,T.gw,T.gh).data,g=new Uint8Array(T.gw*T.gh);for(let i=0;i<g.length;i++)g[i]=(d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8;
-    const k=await detect(v,W,H,prev);if(me!==run)return false;prev=k;
+    sx.drawImage(v,0,0,sc.width,sc.height);gx.drawImage(sc,0,0,T.gw,T.gh);const d=gx.getImageData(0,0,T.gw,T.gh).data,g=new Uint8Array(T.gw*T.gh);for(let i=0;i<g.length;i++)g[i]=(d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8;
+    const k=await detect(sc,W,H,prev);if(me!==run)return false;prev=k;const an=outline(d,T.gw,T.gh,q,k);
     const n=T.t.length;if(n&&mt<=T.t[n-1]+1e-3)return true;
-    T.t.push(mt);T.k.push(k);T.g.push(g);T.frac=mt/D;if(T.t.length%8===0||T.t.length===2){smooth();on('run',T.frac);}return true;
+    T.t.push(mt);T.k.push(k);T.g.push(g);T.o.push(an);T.frac=mt/D;if(T.t.length%(T.t.length>96?24:8)===0||T.t.length===2){smooth();on('run',T.frac);}return true;
   };
   try{
     if(v.readyState<2)await wait('loadeddata',6000);
@@ -77,27 +120,27 @@ async function analyse(url,W,H,D,on){
 }
 /* quita saltos sueltos y suaviza sin retraso (se conoce el futuro) */
 function smooth(){
-  const n=T.t.length,o=T.s=new Array(n);for(let i=0;i<n;i++)o[i]=new Float32Array(K*3);
+  const n=T.t.length,o=T.s=new Array(n);for(let i=0;i<n;i++)o[i]=new Float32Array(K*3+6);const AN=anchor(),pt=(i,j,c)=>j<K?T.k[i][j*3+c]:AN[i]?(c===2?1:AN[i][(j-K)*2+c]):0;
   const sig=.085,med=a=>{a.sort((x,y)=>x-y);return a[a.length>>1];};
-  for(let j=0;j<K;j++){
+  for(let j=0;j<K+2;j++){
     const X=new Float32Array(n),Y=new Float32Array(n);
-    for(let i=0;i<n;i++){const a=[],b=[];for(let d=-2;d<=2;d++){const m=cl(i+d,0,n-1);if(T.k[m][j*3+2]>.12){a.push(T.k[m][j*3]);b.push(T.k[m][j*3+1]);}}
-      const x=T.k[i][j*3],y=T.k[i][j*3+1],mx=a.length?med(a):x,my=b.length?med(b):y,far=Math.hypot(x-mx,y-my)>Math.max(T.W,T.H)*.035;X[i]=far?mx:x;Y[i]=far?my:y;}
-    for(let i=0;i<n;i++){let a=0,b=0,s=0,w=0,ws=0;for(let d=-5;d<=5;d++){const m=i+d;if(m<0||m>=n)continue;const u=(T.t[m]-T.t[i])/sig,g=Math.exp(-u*u/2),c=T.k[m][j*3+2],z=g*(c*c+.002);a+=X[m]*z;b+=Y[m]*z;w+=z;s+=c*g;ws+=g;}
+    for(let i=0;i<n;i++){const a=[],b=[];for(let d=-2;d<=2;d++){const m=cl(i+d,0,n-1);if(pt(m,j,2)>.12){a.push(pt(m,j,0));b.push(pt(m,j,1));}}
+      const x=pt(i,j,0),y=pt(i,j,1),mx=a.length?med(a):x,my=b.length?med(b):y,far=Math.hypot(x-mx,y-my)>Math.max(T.W,T.H)*.035;X[i]=far?mx:x;Y[i]=far?my:y;}
+    for(let i=0;i<n;i++){let a=0,b=0,s=0,w=0,ws=0;for(let d=-5;d<=5;d++){const m=i+d;if(m<0||m>=n)continue;const u=(T.t[m]-T.t[i])/sig,g=Math.exp(-u*u/2),c=pt(m,j,2),z=g*(c*c+(j<K?.002:1e-6));a+=X[m]*z;b+=Y[m]*z;w+=z;s+=c*g;ws+=g;}
       o[i][j*3]=a/w;o[i][j*3+1]=b/w;o[i][j*3+2]=s/ws;}
   }
-  const R=[];for(const k of o){const f=raw(k,.68);if(f&&f.w>0&&f.conf>.4)R.push(f.w/f.L);}
+  const R=[];for(const k of o){const f=raw(k,.68);if(f&&f.w>0&&f.conf>.4)R.push(f.w/f.L/(1-.15*lift(k,f)));}
   if(R.length>5){R.sort((a,b)=>a-b);T.R0=cl(R[Math.floor(R.length*.8)],.5,.85);}
   ver++;
 }
 function kps(t){
-  if(live&&Math.abs(live.t-t)<.25&&!covers(t))return live.k;
+  if(live&&Math.abs(live.t-t)<.3&&!covers(t)){const p=live.p,dt=p?live.t-p.t:0;if(!p||dt<.02||dt>.3||Math.abs(live.t-t)<.01)return live.k;const u=cl((t-live.t)/dt,-1,2.2)*.85;return live.k.map((v,i)=>i%3===2?v:v+(v-p.k[i])*u);}
   if(!T||!T.s||!covers(t))return null;const a=T.t,n=a.length;
   if(t<=a[0])return T.s[0];if(t>=a[n-1])return T.s[n-1];
   let l=0,h=n-1;while(h-l>1){const m=(l+h)>>1;if(a[m]<=t)l=m;else h=m;}
-  const p=T.s[l],q=T.s[h],dt=a[h]-a[l],u=(t-a[l])/dt,p0=T.s[Math.max(0,l-1)],q1=T.s[Math.min(n-1,h+1)],o=new Float32Array(K*3);
+  const p=T.s[l],q=T.s[h],dt=a[h]-a[l],u=(t-a[l])/dt,p0=T.s[Math.max(0,l-1)],q1=T.s[Math.min(n-1,h+1)],o=new Float32Array(K*3+6);
   const t0=a[h]-a[Math.max(0,l-1)]||dt,t1=a[Math.min(n-1,h+1)]-a[l]||dt,u2=u*u,u3=u2*u;
-  for(let i=0;i<K*3;i++){const m0=(q[i]-p0[i])/t0*dt,m1=(q1[i]-p[i])/t1*dt;o[i]=i%3===2?p[i]+(q[i]-p[i])*u:(2*u3-3*u2+1)*p[i]+(u3-2*u2+u)*m0+(-2*u3+3*u2)*q[i]+(u3-u2)*m1;}
+  for(let i=0;i<o.length;i++){const m0=(q[i]-p0[i])/t0*dt,m1=(q1[i]-p[i])/t1*dt;o[i]=i%3===2?p[i]+(q[i]-p[i])*u:(2*u3-3*u2+1)*p[i]+(u3-2*u2+u)*m0+(-2*u3+3*u2)*q[i]+(u3-u2)*m1;}
   return o;
 }
 const covers=t=>!!T&&T.t.length>1&&(T.done||t<=T.t[T.t.length-1]+.03);
@@ -105,9 +148,9 @@ const idx=t=>{const a=T.t;let l=0,h=a.length-1;while(h-l>1){const m=(l+h)>>1;if(
 
 /* ---------- Marco del cuerpo ---------- */
 function raw(k,R0){
-  const P=i=>({x:k[i*3],y:k[i*3+1],s:k[i*3+2]}),a=P(LS),b=P(RS),c=P(LH),d=P(RH),S={x:(a.x+b.x)/2,y:(a.y+b.y)/2};let H={x:(c.x+d.x)/2,y:(c.y+d.y)/2};
+  const P=i=>({x:k[i*3],y:k[i*3+1],s:k[i*3+2]}),a=P(LS),b=P(RS),c=P(LH),d=P(RH),fix=k.length>K*3&&k[K*3+2]>.5,S=fix?P(K):{x:(a.x+b.x)/2,y:(a.y+b.y)/2};let H=fix?P(K+1):{x:(c.x+d.x)/2,y:(c.y+d.y)/2};
   const sw=Math.hypot(a.x-b.x,a.y-b.y),hs=Math.max(c.s,d.s);
-  if(hs<.14){const n=sw||1,sg=a.x>b.x?1:-1;H={x:S.x-(a.y-b.y)/n*sg*sw/R0,y:S.y+(a.x-b.x)/n*sg*sw/R0};}
+  if(hs<.14&&!fix){const n=sw||1,sg=a.x>b.x?1:-1;H={x:S.x-(a.y-b.y)/n*sg*sw/R0,y:S.y+(a.x-b.x)/n*sg*sw/R0};}
   const dx=H.x-S.x,dy=H.y-S.y,L=Math.hypot(dx,dy);if(L<8)return null;
   const ang=Math.atan2(dy,dx)-Math.PI/2,ex={x:Math.cos(ang),y:Math.sin(ang)};
   return {P,S,H,L,ang,w:(a.x-b.x)*ex.x+(a.y-b.y)*ex.y,conf:(a.s+b.s+(hs<.14?.3:hs))/3,ex};
@@ -115,8 +158,8 @@ function raw(k,R0){
 let mt=-1,mv=-1,mf=null;
 function frame(t){
   if(t===mt&&mv===ver)return mf;mt=t;mv=ver;const k=kps(t);if(!k)return mf=null;
-  const R0=T?T.R0:.68,f=raw(k,R0);if(!f)return mf=null;
-  const U=f.U=Math.max(f.L,Math.abs(f.w)/R0);f.R0=R0;f.sc=cl(f.w/(f.U*R0*.86),-1,1);f.c=Math.max(.22,Math.abs(f.sc));
+  const f=raw(k,.68);if(!f)return mf=null;const R0=(T?T.R0:.68)*(1-.15*lift(k,f)),RU=T?T.R0:.68;
+  const U=f.U=Math.max(f.L,Math.abs(f.w)/R0);f.R0=RU;f.sc=cl(f.w/(f.U*R0*.86),-1,1);f.c=Math.max(.22,Math.abs(f.sc));
   // hacia qué lado gira: lo dice la cabeza respecto a los hombros
   let nx=0,nw=0;for(let i=0;i<5;i++){const p=f.P(i),w=(i?1:2)*p.s;nx+=((p.x-f.S.x)*f.ex.x+(p.y-f.S.y)*f.ex.y)*w;nw+=w;}
   const side=nw>1?cl(nx/nw/(U*.12),-1,1):0;f.sn=Math.sqrt(1-f.c*f.c)*side*(f.sc>=0?1:-1);
@@ -247,7 +290,8 @@ async function pump(){
   }}finally{busy=false;}
 }
 const pending=()=>!!T&&T.done&&jobs.some(j=>!E.has(sig(j)));
-async function look(src,W,H,t){await load();const k=await detect(src,W,H,live&&live.k);if(good(k)){live={t,k};ver++;}else if(live){live=null;ver++;}return !!live;}
+const lc=document.createElement('canvas');
+async function look(src,W,H,t){await load();const z=Math.min(1,960/Math.max(W,H));lc.width=Math.round(W*z);lc.height=Math.round(H*z);lc.getContext('2d').drawImage(src,0,0,lc.width,lc.height);const k=await detect(lc,W,H,live&&live.k);if(good(k)){live={t,k,p:live&&live.t<t?{t:live.t,k:live.k}:null};ver++;}else if(live){live=null;ver++;}return !!live;}
 return {load,analyse,job:j=>j,get ready(){return !!model;},look,frame,where,nearest,arms,fwd,inv,polish,pending,covers,seg,kps,
   get done(){return !!T&&T.done;},get frac(){return T?T.frac:0;},get version(){return ver;},get found(){return !!T&&T.k.some(good);},get T(){return T;},stop(){run++;T=null;live=null;ver++;jobs=[];E.clear();pyr.clear();}};
 })();

@@ -49,6 +49,8 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 <symbol id="i-dup" viewBox="0 0 24 24"><rect x="8.500" y="8.500" width="11.500" height="11.500" rx="3"/><path d="M5.500 15.500A2 2 0 0 1 4 13.500V6.500A2.500 2.500 0 0 1 6.500 4h7a2 2 0 0 1 2 1.500"/></symbol>
 <symbol id="i-del" viewBox="0 0 24 24"><path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l.8 12a1.500 1.500 0 0 0 1.500 1.500h6.400a1.500 1.500 0 0 0 1.500-1.500l.8-12"/></symbol>
 <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12Z"/><circle cx="12" cy="12" r="2.800"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.500 4.800 4.800L19 7.500"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
 <symbol id="i-body" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.500"/><path d="M6.500 11.500 10 9.500h4l3.500 2M10 9.500l.4 5L9 21M14 9.500l-.4 5L15 21"/></symbol>
 </defs></svg>
@@ -114,13 +116,21 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 <style>
 .panel{grid-area:panel;height:clamp(268px,35vh,320px);background:var(--panel);border-radius:22px 22px 0 0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:12px calc(16px + var(--sr)) 8px calc(16px + var(--sl))}
 .panel section{display:flex;flex-direction:column;gap:11px}
-.panel section:has(.hd){gap:7px}
+.panel section:has(.edit){gap:7px}
 .panel p{margin:0;font-size:14px;color:var(--mute)}
 .hd{display:flex;align-items:center;gap:4px;min-height:32px}
 .hd button{display:grid;place-items:center;width:44px;height:44px;margin:-6px -8px -6px -13px;color:var(--mute)}
 .hd h2,.ttl{font-size:17px;font-weight:600;margin:0;letter-spacing:-.01em}
 .hd span{margin-left:auto;font-size:13px;color:var(--mute);display:flex;align-items:center;gap:6px}
 .hd span.live{color:var(--ink)}.hd span.live::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--acc)}
+.edit{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:10px}
+.edit h2{font-size:17px;font-weight:600;margin:0;letter-spacing:-.01em;line-height:1.2}
+.edit span{font-size:13px;color:var(--mute);line-height:1.25;display:block}
+.edit .x{width:44px;height:44px;border-radius:22px;background:var(--raise);display:grid;place-items:center}
+.edit .ok{display:flex;align-items:center;gap:6px;height:44px;padding:0 18px 0 14px;border-radius:22px;background:var(--ink);color:#0b0b0c;font-weight:600}
+.edit .ok svg{stroke-width:2.4}
+.panel h3{font-size:14px;font-weight:400;color:var(--mute);margin:0 0 -4px}
+.pill.done svg{color:var(--acc);stroke-width:2.4}
 .strip{display:flex;gap:10px;overflow-x:auto;margin:0 calc(-16px - var(--sr)) 0 calc(-16px - var(--sl));padding:5px calc(16px + var(--sr)) 4px calc(16px + var(--sl));scrollbar-width:none}
 .strip::-webkit-scrollbar{display:none}
 .strip>*{flex:none}
@@ -215,8 +225,8 @@ dialog .big{width:100%;margin-top:10px}
   <button id="export" class="big">Crear vídeo</button>
   <button id="expClose" class="big alt">Seguir editando</button>
 </dialog>
-<script src="engine.js?v=3"></script>
-<script src="body.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="engine.js?v=4"></script>
+<script src="body.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

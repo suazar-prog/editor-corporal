@@ -42,7 +42,8 @@ function say(t,warn,hold){
 
 /* ---------- Tiempo ---------- */
 let mediaT=0;const rvfc='requestVideoFrameCallback' in HTMLVideoElement.prototype;
-if(rvfc){const f=(n,m)=>{mediaT=m.mediaTime;video.requestVideoFrameCallback(f);};video.requestVideoFrameCallback(f);}
+let lastR=0,idle=0,tickC=0;
+if(rvfc){const f=(n,m)=>{mediaT=m.mediaTime;video.requestVideoFrameCallback(f);if(ready&&!video.paused){render();lastR=performance.now();}};video.requestVideoFrameCallback(f);}
 const curT=()=>(video.paused||!rvfc)?video.currentTime:mediaT;
 
 /* ---------- Posición de cada edición ---------- */
@@ -92,7 +93,7 @@ async function startBody(url){
     });
   }catch(e){console.error(e);if(!Body.done){bodyState='none';say('No he podido cargar el reconocimiento del cuerpo. Revisa la conexión y vuelve a abrir el vídeo.',true);resolve();}chip();}
 }
-function chip(){const c=$('chip'),t=bodyState==='load'?(loadF>0&&loadF<1?'Descargando detector '+Math.round(loadF*100)+' %':'Preparando detector'):bodyState==='run'?'Reconociendo tu cuerpo '+Math.round(Body.frac*100)+' %':'';c.hidden=!t;c.textContent=t;}
+function chip(){const c=$('chip'),t=bodyState==='load'?(loadF>0&&loadF<1?'Descargando detector '+Math.round(loadF*100)+' %':'Preparando detector'):bodyState==='run'?'Reconociendo tu cuerpo '+Math.round(Body.frac*100)+' %':Body.pending()?'Ajustando a tu piel':'';c.hidden=!t;c.textContent=t;}
 /* tono de la piel medido en el torso o los brazos */
 const skC=document.createElement('canvas'),skX=skC.getContext('2d',{willReadFrequently:true});
 function measureSkin(){
@@ -142,9 +143,23 @@ function params(host,group,list){
   host.append(strip,dial);sync();syncs.push(sync);
 }
 function toggle(label,get,set){const c=el('input');c.type='checkbox';c.id='t-'+label.replace(/\W+/g,'-');const l=el('label','chk',label,c);c.onchange=()=>{set(c.checked);};const s=()=>{c.checked=get();};s();syncs.push(s);return l;}
-function header(t,state,live,back){const h=el('div','hd');if(back){const b=btn('',back,'','back');b.setAttribute('aria-label','Volver');h.append(b);}h.append(el('h2','',t));if(state)h.append(el('span',live?'live':'',state));return h;}
 const pLight=()=>({key:'light',label:'Luz',orb:1,min:-180,max:180,unit:'°',hint:'Ponla donde está en tu vídeo: 0° es desde arriba',...bind(()=>S,'light')});
 const pGloss=()=>({key:'gloss',label:'Brillo',min:0,max:100,hint:'Bájalo para un acabado más mate',...bind(()=>S,'gloss')});
+
+/* ---------- Aplicar o descartar ---------- */
+let editJ=null,painting=false,bodyView=false;
+const beginEdit=()=>{editJ=lastJ;};
+function endEdit(msg){selId=-1;bodyView=false;painting=false;editJ=null;setTool('none');refresh();say(msg);}
+function discard(){
+  const j=editJ;selId=-1;bodyView=false;painting=false;editJ=null;drag=null;setTool('none');
+  if(j&&j!==lastJ){past.push(lastJ);future=[];lastJ=j;S=JSON.parse(j);rebuildPaint();resolve();histUI();polish();}
+  refresh();say('Cambios descartados.');
+}
+/* cabecera de edición: descartar, nombre y estado, aplicar */
+function editBar(t,sub,done){
+  const x=btn('',discard,'x','x'),ok=btn('Listo',done,'ok','check');x.setAttribute('aria-label','Descartar cambios');
+  return el('div','edit',x,el('div','',el('h2','',t),el('span','',sub||'')),ok);
+}
 
 /* ---------- Paneles ---------- */
 const DEF={
@@ -152,12 +167,12 @@ const DEF={
  muscle:[['k','Definición','Entre 15 y 40 suele parecer natural',0,100],['detail','Realzar','Acentúa tu músculo real: lo más natural',0,100],['soft','Suavidad','Líneas más difusas',0,100],['turn','Giro','Mueve la línea central si estás de lado',-100,100]]
 };
 const AUTO=[['waist','Cintura','Hacia la derecha, estrecha'],['chest','Pecho','Más o menos volumen'],['shL','Hombro izq.','Izquierda de la pantalla','shR'],['shR','Hombro der.','Derecha de la pantalla','shL'],['arL','Brazo izq.','Izquierda de la pantalla','arR'],['arR','Brazo der.','Derecha de la pantalla','arL']];
-let bodyView=false,rebuilt='';
+let rebuilt='';
 const nameOf=it=>{const L=S.items.filter(q=>q.kind===it.kind&&q.tpl===it.tpl),n=L.indexOf(it)+1;return it.kind==='warp'?'Zona '+n:Engine.TPL[it.tpl].name+(L.length>1?' '+n:'');};
-const pick=id=>{selId=id;setTool('none');refresh();};
+const pick=id=>{selId=id;if(id>=0)beginEdit();setTool('none');refresh();};
 function editItem(P,it){
   const kind=it.kind;
-  P.append(header(nameOf(it),!it.part?'Buscando tu cuerpo':(it.part==='free'?'Sigue la zona':'Pegado '+PART[it.part])+(it.kf.length>1?', '+it.kf.length+' ajustes':''),!!it.part,()=>pick(-1)));
+  P.append(editBar(nameOf(it),!it.part?'Buscando tu cuerpo':(it.part==='free'?'Sigue la zona':'Pegado '+PART[it.part])+(it.kf.length>1?', '+it.kf.length+' ajustes':''),()=>endEdit(nameOf(it)+' aplicado. '+(kind==='muscle'?'Elige otro músculo o guarda el vídeo.':'Dibuja otra zona o guarda el vídeo.'))));
   const list=DEF[kind].map(([key,label,hint,min,max])=>({key,label,hint,min,max,...bind(()=>sel()||it,key)}));
   if(kind==='warp')list.push({key:'soft',label:'Borde',hint:'Transición más suave con el resto',min:0,max:100,...bind(()=>S,'soft')});else list.push(pLight(),pGloss());
   params(P,kind,list);
@@ -171,13 +186,14 @@ function editItem(P,it){
     btn('Borrar',()=>{S.items=S.items.filter(q=>q.id!==selId);selId=-1;commit();refresh();},'','del'));
   P.append(A);
 }
-const itemPills=kind=>{const s=el('div','strip');S.items.filter(i=>i.kind===kind).forEach(it=>s.append(btn(nameOf(it),()=>pick(it.id),'pill')));return s;};
+/* lo que ya está aplicado: tocar para volver a editarlo */
+function applied(kind){const s=el('div','strip');S.items.filter(i=>i.kind===kind).forEach(it=>s.append(btn(nameOf(it),()=>pick(it.id),'pill done','check')));return [el('h3','','Aplicado: toca para retocar'),s];}
 const BUILD={
  shape(P){
   const it=sel();if(it&&it.kind==='warp')return editItem(P,it);
   if(bodyView){
     const ok=bodyState!=='none';
-    P.append(header('Cuerpo entero',ok?(bodyState==='done'?'Cuerpo reconocido':'Reconociendo'):'',ok,()=>{bodyView=false;refresh();}));
+    P.append(editBar('Cuerpo entero',ok?(bodyState==='done'?'Cuerpo reconocido':'Reconociendo'):'',()=>endEdit('Cambios aplicados.')));
     if(ok){
       params(P,'auto',[...AUTO.map(([key,label,hint,pair])=>({key,label,hint,min:-100,max:100,get:()=>S.auto[key],set:v=>{S.auto[key]=v;if(pair&&S.link)S.auto[pair]=v;}})),
         {key:'waistY',label:'Altura',hint:'Dónde cae la cintura',min:-30,max:30,unit:'%',get:()=>S.auto.waistY,set:v=>{S.auto.waistY=v;}}]);
@@ -187,21 +203,26 @@ const BUILD={
   }
   const n=S.items.some(i=>i.kind==='warp');
   P.append(el('h2','ttl','Forma'),el('p','','Dibuja una zona sobre tu cuerpo y ensánchala, afínala o alárgala.'),
-    el('div','row',btn('Nueva zona',newZone,'pill'+(tool==='new'?' on':' go'),'plus'),btn('Cuerpo entero',()=>{bodyView=true;refresh();},'pill','body')));
-  if(n)P.append(itemPills('warp'));
+    el('div','row',btn('Nueva zona',newZone,'pill'+(tool==='new'?' on':' go'),'plus'),btn('Cuerpo entero',()=>{bodyView=true;beginEdit();refresh();},'pill','body')));
+  if(n)P.append(...applied('warp'));
  },
  muscle(P){
   const it=sel();if(it&&it.kind==='muscle')return editItem(P,it);
   P.append(el('h2','ttl','Elige un músculo'));
   const s=el('div','strip');Engine.TPL.forEach((t,i)=>{const b=el('button','tpl'+(S.items.some(q=>q.tpl===i)?' used':''),thumbs[i],t.name);b.onclick=()=>addMuscle(i);s.append(b);});P.append(s);
-  if(S.items.some(i=>i.kind==='muscle')){P.append(itemPills('muscle'));params(P,'light',[pLight(),pGloss()]);}
+  if(S.items.some(i=>i.kind==='muscle')){P.append(...applied('muscle'));params(P,'light',[pLight(),pGloss()]);}
   P.append(toggle('Pintar solo sobre la piel',()=>S.skinOnly,v=>{S.skinOnly=v;commit();}));
  },
  brush(P){
-  const g=el('div','seg');[['s','Sombra'],['l','Luz'],['e','Borrar']].forEach(([k,t])=>g.append(btn(t,()=>{brush.mode=k;if(ready)setTool('paint');refresh();},brush.mode===k?'on':'')));
+  if(!painting){
+    const n=S.strokes.length;P.append(el('h2','ttl','Pincel'),el('p','',n?(n===1?'1 trazo aplicado, pegado a tu cuerpo.':n+' trazos aplicados, pegados a tu cuerpo.'):'Dibuja tus propias líneas de sombra y de luz. Se pegan a la parte del cuerpo que toques.'));
+    const r=el('div','row',btn(n?'Seguir pintando':'Empezar a pintar',()=>{if(!need())return;painting=true;beginEdit();setTool('paint');refresh();},'pill go'));
+    if(n)r.append(btn('Borrar todos',()=>{S.strokes=[];S.tiles={};rebuildPaint();commit();refresh();},'pill','del'));P.append(r);return;
+  }
+  P.append(editBar('Pincel',S.strokes.length?(S.strokes.length===1?'1 trazo':S.strokes.length+' trazos'):'Dibuja sobre el vídeo',()=>endEdit('Trazos aplicados.')));
+  const g=el('div','seg');[['s','Sombra'],['l','Luz'],['e','Borrar']].forEach(([k,t])=>g.append(btn(t,()=>{brush.mode=k;setTool('paint');refresh();},brush.mode===k?'on':'')));
   P.append(g);
   params(P,'brush',[{key:'size',label:'Grosor',hint:'Amplía con dos dedos para trazar con precisión',keep:1,min:4,max:70,...bind(()=>brush,'size')},{key:'power',label:'Intensidad',hint:'La sombra marca el surco; la luz, el músculo de al lado',keep:1,min:5,max:100,...bind(()=>brush,'power')},{...pLight(),keep:0,label:'Luz'}].slice(0,2));
-  if(S.strokes.length){const A=el('div','acts');A.append(btn('Vaciar',()=>{S.strokes=[];S.tiles={};rebuildPaint();commit();refresh();},'','del'));P.querySelector('.rings').append(A);}
  },
  body(P){
   const g=el('div','seg');[[1,'Colores'],[3,'Piel'],[0,'Nada']].forEach(([k,t])=>g.append(btn(t,()=>{S.recog=k;setTool('none');commit();refresh();},S.recog===k?'on':'')));
@@ -221,7 +242,7 @@ let showMask=false;
 Engine.buildAtlas();
 const thumbs=Engine.TPL.map((t,i)=>{const c=document.createElement('canvas');Engine.thumb(c,i);return c;});
 function refresh(){
-  const P=$('p-'+tab),keep=[...P.querySelectorAll('.strip')].map(s=>s.scrollLeft),key=tab+selId+bodyView,top=$('panel').scrollTop;
+  const P=$('p-'+tab),keep=[...P.querySelectorAll('.strip')].map(s=>s.scrollLeft),key=tab+selId+bodyView+painting,top=$('panel').scrollTop;
   syncs=[];P.textContent='';BUILD[tab](P);
   if(key===rebuilt){[...P.querySelectorAll('.strip')].forEach((s,i)=>{s.scrollLeft=keep[i]||0;});$('panel').scrollTop=top;}else $('panel').scrollTop=0;
   rebuilt=key;toolUI();
@@ -232,9 +253,9 @@ function setTab(t){
   tab=t;for(const s of ['shape','muscle','brush','body'])$('p-'+s).hidden=s!==t;
   document.querySelectorAll('#tabs button').forEach(b=>{b.classList.toggle('cur',b.dataset.t===t);b.setAttribute('aria-current',b.dataset.t===t?'true':'false');});
   const it=sel();if(it&&!((t==='shape'&&it.kind==='warp')||(t==='muscle'&&it.kind==='muscle')))selId=-1;
-  if(t!=='body')showMask=false;setTool(t==='brush'&&ready?'paint':'none');refresh();
+  if(t!=='body')showMask=false;editJ=null;painting=t==='brush'&&ready&&!S.strokes.length;if(painting)beginEdit();setTool(painting?'paint':'none');refresh();
 }
-document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{if(tab===b.dataset.t){selId=-1;bodyView=false;}setTab(b.dataset.t);});
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{if(tab===b.dataset.t&&editJ)return;bodyView=false;setTab(b.dataset.t);});
 const need=()=>{if(!ready){say('Primero elige un vídeo.',true);return false;}return !exporting;};
 function newZone(){
   if(!need())return;if(S.items.filter(i=>i.kind==='warp').length>=6)return say('Máximo 6 zonas. Borra alguna.',true);
@@ -242,12 +263,12 @@ function newZone(){
 }
 function addMuscle(i){
   if(!need())return;if(S.items.filter(q=>q.kind==='muscle').length>=6)return say('Máximo 6 zonas de músculo. Borra alguna.',true);
-  video.pause();const t=Engine.TPL[i],nth=S.items.filter(q=>q.tpl===i).length,m=Math.min(W,H)*1.15;
+  video.pause();beginEdit();const t=Engine.TPL[i],nth=S.items.filter(q=>q.tpl===i).length,m=Math.min(W,H)*1.15;
   const it={id:nextId++,kind:'muscle',tpl:i,k:30,detail:25,soft:45,turn:0,flip:nth%2?-1:1,part:null,auto:true,see:t.id==='back'?'b':PRE[t.id][0]==='A'?'a':'f',kf:[{t:curT(),cx:W/2+nth*W*.08,cy:H/2,rx:t.rx*m,ry:t.ry*m,ang:0}]};
   S.items.push(it);selId=it.id;setTool('none');commit();resolve();refresh();
   const F=Body.frame(curT());
   if(F&&it.see!=='a'&&(it.see==='f'?F.front:F.back)<.35)say(it.see==='f'?'Aquí no estás de frente: se verá cuando lo estés. Ve a otro momento para ajustarlo.':'Aquí no estás de espaldas: se verá cuando lo estés. Ve a otro momento para ajustarlo.');
-  else say(F?'Pegado a tu cuerpo. Ajústalo con el dedo si hace falta.':bodyState==='none'?'Arrástralo a su sitio: seguirá la textura de la zona.':'En cuanto reconozca tu cuerpo lo coloco en su sitio.');
+  else say(F?'Ajústalo si hace falta y pulsa «Listo».':bodyState==='none'?'Arrástralo a su sitio: seguirá la textura de la zona.':'En cuanto reconozca tu cuerpo lo coloco en su sitio.');
 }
 
 /* ---------- Pincel: cada trazo se pega a la parte que tocas ---------- */
@@ -365,9 +386,10 @@ const fmt=t=>{t=Math.max(0,t||0);return Math.floor(t/60)+':'+String(Math.floor(t
 function loop(){
   requestAnimationFrame(loop);
   if(!ready||video.readyState<2)return;
-  lookNow();
+  lookNow();headUI();if(bodyState==='done'&&!(tickC++%20))chip();
+  if(!video.paused&&rvfc&&performance.now()-lastR<160)return;          // ya se dibuja con cada fotograma
+  if(video.paused&&!drag&&!sliding&&!comparing&&!dirty.size&&++idle%4)return; // en reposo no gasta gráficos
   render();
-  headUI();
 }
 
 /* ---------- Gestos sobre el vídeo ---------- */
@@ -397,10 +419,9 @@ cv.addEventListener('pointerdown',e=>{
     if(!type&&(inside(it,g,p)||dc<=hit))type='move';
     if(type){video.pause();drag={type,start:p,g0:g};return grab(e);}
   }
-  const hitIt=[...S.items].reverse().find(q=>inside(q,geom(q,curT()),p));
-  if(hitIt){selId=hitIt.id;const w=hitIt.kind==='warp'?'shape':'muscle';if(tab!==w)setTab(w);else refresh();}
+  const hitIt=!it&&!bodyView&&[...S.items].reverse().find(q=>inside(q,geom(q,curT()),p));
+  if(hitIt){const w=hitIt.kind==='warp'?'shape':'muscle';if(tab!==w)setTab(w);pick(hitIt.id);}
   else{
-    if(selId>=0){selId=-1;refresh();}
     if(performance.now()-lastTap<320&&V.k>1){V.k=1;V.x=V.y=0;fitView();}lastTap=performance.now();
     if(V.k>1){drag={type:'pan',sx:e.clientX,sy:e.clientY,v:{...V}};return grab(e);}
   }
@@ -437,7 +458,7 @@ function up(e){
   if(d.type==='new'){
     const p=xy(e);let r=Math.hypot(p.x-d.x,p.y-d.y);if(r<10*hsize())r=Math.min(W,H)*.1;newPrev=null;
     const it={id:nextId++,kind:'warp',aW:30,aH:0,aG:0,part:null,see:'a',kf:[{t:curT(),cx:d.x,cy:d.y,rx:r,ry:r,ang:0}]};
-    S.items.push(it);selId=it.id;setTool('none');commit();resolve();refresh();say('Ajusta la zona con las asas o con dos dedos.');
+    beginEdit();S.items.push(it);selId=it.id;setTool('none');commit();resolve();refresh();say('Ajusta la zona y pulsa «Listo».');
   }else if(d.type==='paint'){S.strokes.push(d.s);strokeOn(tCtx(d.s.k),d.s);dirty.add(d.s.k);commit();refresh();}
   else{commit();refresh();}
 }
