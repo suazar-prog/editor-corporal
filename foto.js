@@ -84,7 +84,7 @@ function headFrame(k){
   return {E,ux,uy,vx,vy,s,back,side};
 }
 /* recorte que se envía: cabeza, cuello y algo de fondo */
-function headBox(f,W,H){const cx=f.E.x+f.vx*f.s*.5,cy=f.E.y+f.vy*f.s*.5,x0=Math.max(0,Math.round(cx-f.s*3.3)),y0=Math.max(0,Math.round(cy-f.s*3.7)),x1=Math.min(W,Math.round(cx+f.s*3.3)),y1=Math.min(H,Math.round(cy+f.s*3.5));return {x:x0,y:y0,w:x1-x0,h:y1-y0};}
+function headBox(f,W,H){const cx=f.E.x+f.vx*f.s*.5,cy=f.E.y+f.vy*f.s*.5,x0=Math.max(0,Math.round(cx-f.s*3.5)),y0=Math.max(0,Math.round(cy-f.s*3.7)),x1=Math.min(W,Math.round(cx+f.s*3.5)),y1=Math.min(H,Math.round(cy+f.s*3.3));return {x:x0,y:y0,w:x1-x0,h:y1-y0};}
 /* 1 donde puede cambiar el pelo; 0 de las cejas para abajo. f ya en coordenadas del recorte */
 function hairZone(f,W,H,gw,gh){
   const o=new Float32Array(gw*gh);
@@ -136,6 +136,7 @@ function grain(d,W,H,al,gw,gh){
    Devuelve el lienzo final o, con el pelo, solo la capa nueva con su transparencia */
 function blend(A,B,W,H,MA,MB,O){
   const z=Math.min(1,448/Math.max(W,H)),gw=Math.round(W*z),gh=Math.round(H*z),hair=O.hair,zones=O.zones||new Set(),sa=toGrid(MA,W,H,gw,gh),sb=toGrid(MB,W,H,gw,gh),a=hair?null:anatomy(O.k),hd=hair?hair.zone.map(v=>1-v):headMask(a,W,H,gw,gh),zn=hair?new Float32Array(gw*gh).fill(1):zoneMask(a,zones,W,H,gw,gh);
+  if(O.cov)for(let i=0;i<zn.length;i++)zn[i]*=O.cov[i];
   const r=Math.max(2,Math.round(Math.max(gw,gh)*.014)),soft=q=>{const o=box(box(grow(q,gw,gh,r+2),gw,gh,r),gw,gh,Math.max(1,r>>1));for(let i=0;i<o.length;i++)o[i]*=(1-hd[i])*zn[i];return o;};
   // abdomen y pecho no cambian el contorno: se quedan dentro de la silueta original
   if(!hair&&[...zones].every(q=>q==='abs'||q==='chest')){const e=Math.max(1,Math.round(r*.7)),q=box(box(grow(sa.map((v,i)=>1-sst(.35,.65,Math.min(v,sb[i]))),gw,gh,e),gw,gh,e),gw,gh,1);for(let i=0;i<zn.length;i++)zn[i]*=1-q[i];}
@@ -189,6 +190,22 @@ Hair: match the existing hair exactly in colour, thickness, curl, length, cut, p
 
 Do not change in any way: face, facial features, expression, eyebrows, eyes, beard, moustache, ears, skin, wrinkles, freckles, forehead skin below the new hairline, head size and shape, neck, clothing, background, framing, crop, camera angle, lens, focus, exposure, white balance, sharpness or grain. If the person wears a hat, cap or glasses, leave them exactly as they are. Do not add anything. No text, no watermark.`;
 }
+/* ---------- Vía gratuita: la imagen vuelve de otra app y puede venir recortada o con otra proporción ---------- */
+/* parecido entre dos imágenes, de -1 a 1, sin contar brillo ni contraste */
+function alike(A,B){const n=40,f=c=>{const t=mk(n,n);X(t,1).imageSmoothingQuality='high';X(t,1).drawImage(c,0,0,n,n);const d=X(t,1).getImageData(0,0,n,n).data,g=[];let m=0;for(let i=0;i<n*n;i++){g[i]=d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11;m+=g[i]/(n*n);}let v=0;for(let i=0;i<g.length;i++){g[i]-=m;v+=g[i]*g[i];}v=Math.sqrt(v)||1;return g.map(x=>x/v);},a=f(A),b=f(B);let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s;}
+/* coloca la imagen recibida sobre la original probando las formas en que ChatGPT suele devolverla; {c} o {bad} */
+function place(src,im,w,h,still,gw,gh){
+  const iw=im.naturalWidth||im.width,ih=im.naturalHeight||im.height,r=(iw/ih)/(w/h),T=[];
+  const put=(dw,dh)=>{const c=mk(w,h),x=X(c,1);x.imageSmoothingQuality='high';x.drawImage(src,0,0);x.drawImage(im,(w-dw)/2,(h-dh)/2,dw,dh);
+    // donde falta imagen manda la original, y el paso de una a otra es gradual
+    const mx=(w-dw)/2/w,my=(h-dh)/2/h,cov=new Float32Array(gw*gh),e=(t,m)=>m<=.002?1:sst(m+.012,m+.085,t);for(let j=0;j<gh;j++)for(let i=0;i<gw;i++){const u=(i+.5)/gw,v=(j+.5)/gh;cov[j*gw+i]=e(Math.min(u,1-u),mx)*e(Math.min(v,1-v),my);}
+    return {c,cov};};
+  if(Math.abs(r-1)<.035)T.push(put(w,h));else{const a=Math.max(w/iw,h/ih),b=Math.min(w/iw,h/ih);T.push(put(iw*a,ih*a),put(iw*b,ih*b),put(w,h));}
+  let best=null;for(const {c,cov} of T){const k=alike(src,c);if(k<.6)continue;const al=align(src,c,w,h,still,gw,gh),s=(al.weak?0:al.n||1)+k;if(!best||s>best.s)best={s,al,k,c,cov};}
+  return best||{bad:true};
+}
+/* cuánto cambia la zona editable, de 0 a 255 */
+function change(A,B,W,H,edit,gw,gh){const f=c=>{const t=mk(gw,gh);X(t,1).drawImage(c,0,0,gw,gh);return X(t,1).getImageData(0,0,gw,gh).data;},a=f(A),b=f(B);let s=0,n=0;for(let i=0;i<gw*gh;i++)if(edit[i]>.5){s+=Math.abs(a[i*4]-b[i*4])+Math.abs(a[i*4+1]-b[i*4+1])+Math.abs(a[i*4+2]-b[i*4+2]);n+=3;}return n?s/n:0;}
 const toBlob=(c,t,q)=>new Promise((r,j)=>c.toBlob(b=>b?r(b):j(new Error('toBlob')),t,q));
 /* tamaño que acepta el servicio: múltiplos de 16 y proporción entre 1:3 y 3:1 */
 function fitSize(W,H){const s=Math.sqrt(PX/(W*H)),f=v=>cl(Math.round(v*s/16)*16,256,3840);return [f(W),f(H)];}
@@ -238,5 +255,5 @@ async function tag(blob){
   const t='http://ns.adobe.com/xap/1.0/\0<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" Iptc4xmpExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia"/></rdf:RDF></x:xmpmeta><?xpacket end="w"?>',e=new TextEncoder().encode(t),n=e.length+2;
   return new Blob([b.slice(0,2),new Uint8Array([255,225,n>>8,n&255]),e,b.slice(2)],{type:'image/jpeg'});
 }
-return {HAIR,HLEVELS,HTIPS,headFrame,headBox,hairZone,faceZone,hairPrompt,$,ZONES,LEVELS,TIPS,MAXE,store,mk,X,cl,anatomy,headMask,zoneMask,toGrid,grow,box,align,blend,prompt,fitSize,ask,pic,money,tag,toBlob,AIError};
+return {place,change,HAIR,HLEVELS,HTIPS,headFrame,headBox,hairZone,faceZone,hairPrompt,$,ZONES,LEVELS,TIPS,MAXE,store,mk,X,cl,anatomy,headMask,zoneMask,toGrid,grow,box,align,blend,prompt,fitSize,ask,pic,money,tag,toBlob,AIError};
 })();

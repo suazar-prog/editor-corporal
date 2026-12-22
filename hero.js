@@ -87,7 +87,7 @@ async function start(c,fallback){
   cv=c;back=fallback;shown=0;box=null;
   try{
     gl=c.getContext('webgl',{alpha:false,antialias:false,depth:false,powerPreference:'low-power'});if(!gl)throw new Error('sin WebGL');
-    program();const[a,b]=await Promise.all([img('hero/relieve.webp?v=12'),img('hero/piel.webp?v=12')]);
+    program();const[a,b]=await Promise.all([img('hero/relieve.webp?v=13'),img('hero/piel.webp?v=13')]);
     if(!gl||cv!==c)return; // se eligió vídeo mientras cargaba
     tex(0,a,gl.LUMINANCE);tex(1,b,gl.RGB);
     c.addEventListener('pointerdown',e=>{held=true;try{c.setPointerCapture(e.pointerId);}catch(_){}aim(e);});

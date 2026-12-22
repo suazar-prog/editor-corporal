@@ -210,6 +210,7 @@ body:not(.start) .hero{display:none}
 .hero h2{font-size:34px;line-height:1.08;letter-spacing:-.025em;font-weight:700;margin:0 auto 10px;max-width:11em;text-wrap:balance}
 .hero p{margin:0 0 22px;text-wrap:balance;color:var(--mute)}
 .hero .big{pointer-events:auto;min-width:min(320px,100%)}
+.hero #resume{margin-bottom:10px;background:var(--acc);color:#1b0a05}
 .hero .big.alt{margin-top:10px;background:rgba(35,35,38,.86)}
 #heroMsg{min-height:20px;margin:14px 0 0;font-size:14px}
 dialog{border:0;background:var(--panel);color:var(--ink);width:min(430px,100%);max-width:100%;margin:auto auto 0;border-radius:26px 26px 0 0;padding:26px 24px calc(24px + var(--sb));text-align:center}
@@ -222,7 +223,7 @@ dialog .big{width:100%;margin-top:10px}
 .bar i{display:block;height:100%;width:0;background:var(--acc)}
 </style>
 <div class="hero"><canvas id="hero" aria-hidden="true"></canvas>
-  <div><h2>Esculpe tu cuerpo</h2><p>Los vídeos se editan en tu móvil y no se suben.</p><label class="btn big" for="file">Elegir vídeo</label><label class="btn big alt" id="fotoBtn" for="foto">Foto con IA</label><p id="heroMsg" role="status"></p></div>
+  <div><h2>Esculpe tu cuerpo</h2><p>Los vídeos se editan en tu móvil y no se suben.</p><button class="btn big" id="resume" hidden>Traer la foto de ChatGPT</button><label class="btn big" for="file">Elegir vídeo</label><label class="btn big alt" id="fotoBtn" for="foto">Foto con IA</label><p id="heroMsg" role="status"></p></div>
 </div>
 <style>
 #wait{position:fixed;inset:0;z-index:50;background:var(--bg);display:grid;align-content:center;justify-items:center;text-align:center;overflow:hidden;outline:0;padding:calc(var(--st) + 16px) 24px calc(84px + var(--sb));touch-action:none;animation:wIn .35s ease-out}
@@ -288,8 +289,10 @@ dialog .big{width:100%;margin-top:10px}
 .foot{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .foot button{min-height:44px;padding:0 2px;font-size:14px;font-weight:600;color:var(--ink);white-space:nowrap}
 .panel .foot p{font-size:13px;line-height:1.35;flex:1;min-width:0}
-#kDlg{text-align:left}#kDlg h2{text-align:center}
-#kDlg ol{margin:14px 0 16px;padding-left:22px;font-size:15px;line-height:1.45;color:var(--mute)}#kDlg li{margin-bottom:7px}#kDlg a{color:var(--ink)}
+#kDlg,#gDlg,#wDlg{text-align:left}#kDlg h2,#gDlg h2,#wDlg h2{text-align:center}
+.opt{display:block;width:100%;text-align:left;margin-top:12px;padding:15px 16px;border-radius:18px;background:var(--raise);color:var(--ink)}.opt b{display:block;font-size:17px;font-weight:600}.opt span{display:block;margin-top:4px;font-size:14px;line-height:1.4;color:var(--mute)}
+#gDlg b{color:var(--ink);font-weight:600}#gDlg p{font-size:14px;margin:10px 0 0;line-height:1.4}#gMsg{color:var(--ink)!important;font-weight:600;text-align:center;font-size:15px!important}
+#kDlg ol,#gDlg ol{margin:14px 0 16px;padding-left:22px;font-size:15px;line-height:1.45;color:var(--mute)}#kDlg li,#gDlg li{margin-bottom:7px}#kDlg a{color:var(--ink)}
 #kDlg input{width:100%;height:50px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:16px;padding:0 14px}
 #kDlg p{font-size:13px;margin:10px 0 4px}#kMsg{color:#ff9c85!important;font-size:15px!important;text-align:center}
 @media (min-width:820px),(orientation:landscape) and (max-height:520px){#fotoApp{grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) clamp(300px,34vw,400px);grid-template-areas:"top top" "stage panel" "ctrl panel"}#fotoApp .panel{max-height:none}}
@@ -303,11 +306,26 @@ dialog .big{width:100%;margin-top:10px}
     <div class="seg" id="fLevel" role="group" aria-label="Intensidad"></div>
     <label class="chk">Soy yo, mayor de edad, o un adulto que me ha dado permiso<input type="checkbox" id="fOk"></label>
     <button id="fGo" class="big" disabled>Crear con IA</button>
-    <div class="foot"><p id="fNote"></p><button id="fKey">Clave</button></div>
+    <div class="foot"><p id="fNote"></p><button id="fKey" hidden>Cambiar</button></div>
   </section></div>
 </main>
 <input type="file" id="file" class="file" accept="video/*">
 <input type="file" id="foto" class="file" accept="image/*">
+<input type="file" id="gIn" class="file" accept="image/*">
+<dialog id="wDlg" aria-labelledby="wDT">
+  <h2 id="wDT">¿Cómo quieres crearla?</h2>
+  <button id="wFree" class="opt"><b>Gratis, con tu ChatGPT</b><span>Vale la cuenta gratuita. La foto pasa por su app y vuelve aquí. Permite pocas fotos al día.</span></button>
+  <button id="wApi" class="opt"><b>Directo, con una clave de OpenAI</b><span>Todo sin salir de aquí. Cada foto gasta saldo.</span></button>
+  <button id="wKey" class="big alt" hidden>Cambiar o borrar la clave</button><button id="wNo" class="big alt">Cancelar</button>
+</dialog>
+<dialog id="gDlg" aria-labelledby="gT">
+  <h2 id="gT">Gratis, con tu ChatGPT</h2>
+  <ol><li>Toca <b>Enviar a ChatGPT</b> y elige ChatGPT. Las instrucciones se copian solas.</li><li>Pégalas en el mensaje, junto a la foto, y envíalo.</li><li>Guarda la imagen que te devuelva y vuelve aquí con <b>Traer el resultado</b>.</li></ol>
+  <p id="gMsg" role="status" hidden></p>
+  <button id="gSend" class="big">Enviar a ChatGPT</button><button id="gBack" class="big alt">Traer el resultado</button>
+  <p class="tiny">¿No sale ChatGPT en la lista? Elige «Guardar imagen» y añádela desde su app con el botón +.</p>
+  <div class="foot"><button id="gCopy">Copiar las instrucciones</button><button id="gNo">Cerrar</button></div>
+</dialog>
 <dialog id="kDlg" aria-labelledby="kT">
   <h2 id="kT">Conecta tu cuenta de OpenAI</h2><p id="kMsg" role="alert" hidden></p>
   <ol><li>Entra en <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com</a> y añade saldo a tu cuenta.</li><li>Pon un límite de gasto bajo, por si acaso.</li><li>Crea una clave y pégala aquí.</li></ol>
@@ -323,12 +341,12 @@ dialog .big{width:100%;margin-top:10px}
   <button id="export" class="big">Crear vídeo</button>
   <button id="expClose" class="big alt">Seguir editando</button>
 </dialog>
-<script src="engine.js?v=12"></script>
-<script src="hero.js?v=12"></script>
-<script src="wait.js?v=12"></script>
-<script src="foto.js?v=12"></script>
-<script src="body.js?v=12"></script>
-<script src="app.js?v=12"></script>
-<script src="foto-ui.js?v=12"></script>
+<script src="engine.js?v=13"></script>
+<script src="hero.js?v=13"></script>
+<script src="wait.js?v=13"></script>
+<script src="foto.js?v=13"></script>
+<script src="body.js?v=13"></script>
+<script src="app.js?v=13"></script>
+<script src="foto-ui.js?v=13"></script>
 </body>
 </html>
