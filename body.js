@@ -205,10 +205,18 @@ function nearest(p,t,only){
 }
 /* brazos que pasan por delante del torso: ahí no se pinta el torso */
 function arms(t){
-  const F=frame(t);if(!F||F.sc<.05)return [];const o=[];
-  for(const [e,w] of [[LE,LW],[RE,RW]]){const a=F.P(e),b=F.P(w);if(Math.min(a.s,b.s)>.25)o.push([a.x,a.y,b.x+(b.x-a.x)*.32,b.y+(b.y-a.y)*.32,F.U*.095]);}
+  const F=frame(t);if(!F)return [];const o=[];
+  if(F.sc>.05)for(const [e,w] of [[LE,LW],[RE,RW]]){const a=F.P(e),b=F.P(w);if(Math.min(a.s,b.s)>.25)o.push([a.x,a.y,b.x+(b.x-a.x)*.32,b.y+(b.y-a.y)*.32,F.U*.095]);}
   for(const k of ['AL','AR']){const g=seg(F,k);if(g.s>.25)o.push([g.a.x+(g.b.x-g.a.x)*.4,g.a.y+(g.b.y-g.a.y)*.4,g.b.x,g.b.y,F.U*.115]);}
   return o;
+}
+
+/* zona que ocupa el cuerpo, con holgura: fuera de aquí nada se considera cuerpo */
+function bones(t){
+  const F=frame(t);if(!F||F.conf<.2)return [];const U=F.U,o=[[F.S.x,F.S.y,F.H.x,F.H.y,U*.46]],P=F.P;
+  const add=(i,j,r,x)=>{const a=P(i),c=P(j);if(Math.min(a.s,c.s)>.15)o.push([a.x,a.y,c.x+(c.x-a.x)*x,c.y+(c.y-a.y)*x,U*r]);};
+  add(LS,RS,.22,0);add(LS,LE,.24,.12);add(RS,RE,.24,.12);add(LE,LW,.18,.5);add(RE,RW,.18,.5);add(LH,LK,.27,0);add(RH,RK,.27,0);
+  const n=P(0);if(n.s>.2)o.push([n.x,n.y,F.S.x,F.S.y,U*.26]);return o;
 }
 
 /* ---------- Posición de una edición en el instante t ---------- */
@@ -292,6 +300,6 @@ async function pump(){
 const pending=()=>!!T&&T.done&&jobs.some(j=>!E.has(sig(j)));
 const lc=document.createElement('canvas');
 async function look(src,W,H,t){await load();const z=Math.min(1,960/Math.max(W,H));lc.width=Math.round(W*z);lc.height=Math.round(H*z);lc.getContext('2d').drawImage(src,0,0,lc.width,lc.height);const k=await detect(lc,W,H,live&&live.k);if(good(k)){live={t,k,p:live&&live.t<t?{t:live.t,k:live.k}:null};ver++;}else if(live){live=null;ver++;}return !!live;}
-return {load,analyse,job:j=>j,get ready(){return !!model;},look,frame,where,nearest,arms,fwd,inv,polish,pending,covers,seg,kps,
+return {load,analyse,job:j=>j,get ready(){return !!model;},look,frame,where,nearest,arms,bones,fwd,inv,polish,pending,covers,seg,kps,
   get done(){return !!T&&T.done;},get frac(){return T?T.frac:0;},get version(){return ver;},get found(){return !!T&&T.k.some(good);},get T(){return T;},stop(){run++;T=null;live=null;ver++;jobs=[];E.clear();pyr.clear();}};
 })();

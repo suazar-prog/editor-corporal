@@ -1,7 +1,7 @@
 /* Motor: plantillas de músculo, sombreadores WebGL y seguimiento de movimiento */
 'use strict';
 const Engine=(()=>{
-const NW=12,NM=6,NP=9,NC=4,TS=256,PT=512;
+const NW=12,NM=6,NP=9,NC=4,NB=10,TS=256,PT=512;
 
 /* ---------- Plantillas: relieves (mapas de altura) ---------- */
 const sst=(a,b,x)=>{x=Math.max(0,Math.min(1,(x-a)/(b-a)));return x*x*(3-2*x);};
@@ -147,20 +147,16 @@ c+=(texture2D(uS,vUv+uD*4.0).rgb+texture2D(uS,vUv-uD*4.0).rgb)*0.0276;
 gl_FragColor=vec4(c,1.0);}`;
 const FS=`precision highp float;
 varying vec2 vUv;
-uniform sampler2D uTex,uMask,uAtlas,uPaint,uB1,uB2;
+uniform sampler2D uTex,uAtlas,uPaint,uB1,uB2;
 uniform vec2 uRes,uCnt,uLight;
 uniform vec4 uA[${NW}],uB[${NW}];
 uniform vec4 uMA[${NM}],uMB[${NM}],uMC[${NM}];
 uniform vec4 uPA[${NP}],uPB[${NP}],uCap[${NC}];
 uniform float uCapR[${NC}];
-uniform vec4 uRef;
+uniform vec4 uRef,uBone[${NB}];
+uniform float uBoneR[${NB}];
 uniform vec3 uBody[6],uBgc[6];
-uniform float uProt,uHasMask,uInner,uRecog,uBias,uTol,uDebug,uShade,uSkinOnly,uGloss;
-float maskAt(vec2 p){
-  vec2 uv=p/uRes;float m=0.0;
-  for(int i=-1;i<=1;i++){for(int j=-1;j<=1;j++){m=max(m,texture2D(uMask,uv+vec2(float(i),float(j))*9.0/uRes).r);}}
-  return m;
-}
+uniform float uInner,uRecog,uBias,uTol,uDebug,uShade,uSkinOnly,uGloss;
 float cdist(vec3 a,vec3 b){vec3 d=a-b;float dy=dot(d,vec3(0.299,0.587,0.114));return length(d-vec3(dy))+0.5*abs(dy);}
 float scoreC(vec3 c){
   float db=9.0,dg=9.0;
@@ -175,23 +171,38 @@ float skin(vec3 c){
   float cb=dot(c,vec3(-0.169,-0.331,0.5)),cr=dot(c,vec3(0.5,-0.419,-0.081));
   return smoothstep(0.012,0.038,cr)*smoothstep(0.004,0.028,-cb);
 }
-float score1(vec2 p){return scoreC(texture2D(uTex,p/uRes).rgb);}
+float refGate(vec3 c,float a,float b){
+  vec3 x=c/(dot(c,vec3(0.333))+0.04),y=uRef.rgb/(dot(uRef.rgb,vec3(0.333))+0.04);
+  return 1.0-smoothstep(a,b,length(x-y));
+}
+// ¿este color es cuerpo?
+float isBody(vec3 c){
+  if(uRecog<0.5)return 1.0;
+  if(uRecog<1.5&&uCnt.x>0.5)return smoothstep(-0.02,0.02,scoreC(c));
+  // más tolerante que al pintar: incluye piel pálida o en sombra; lo lejano ya lo descarta el esqueleto
+  float cb=dot(c,vec3(-0.169,-0.331,0.5)),cr=dot(c,vec3(0.5,-0.419,-0.081));
+  float k=smoothstep(0.006,0.024,cr)*smoothstep(-0.004,0.012,-cb);if(uRef.w>0.5)k*=refGate(c,0.45,0.72);return k;
+}
+// cerca del esqueleto: una puerta de madera se parece a la piel, pero no está en el cuerpo
+float nearBody(vec2 p){
+  if(uRecog<0.5||uBoneR[0]<0.5)return 1.0;
+  float m=0.0;
+  for(int k=0;k<${NB};k++){
+    if(uBoneR[k]>0.5){vec2 a=uBone[k].xy,b=uBone[k].zw-a;float h=clamp(dot(p-a,b)/max(dot(b,b),1.0),0.0,1.0);m=max(m,1.0-smoothstep(0.92,1.12,length(p-a-b*h)/uBoneR[k]));}
+  }
+  return m;
+}
+float body1(vec2 p){return isBody(texture2D(uTex,p/uRes).rgb);}
 float bodyAt(vec2 p){
   if(uRecog<0.5)return 1.0;
-  if(uRecog>2.5)return skin(texture2D(uTex,p/uRes).rgb);
-  if(uRecog>1.5)return uHasMask>0.5?maskAt(p):1.0;
-  if(uCnt.x<0.5)return 1.0;
-  float s=score1(p)+score1(p+vec2(2.0,0.0))+score1(p-vec2(2.0,0.0))+score1(p+vec2(0.0,2.0))+score1(p-vec2(0.0,2.0));
-  return smoothstep(-0.02,0.02,s*0.2);
+  float e=max(1.0,uRes.x/900.0);
+  float s=body1(p)*2.0+body1(p+vec2(e,0.0))+body1(p-vec2(e,0.0))+body1(p+vec2(0.0,e))+body1(p-vec2(0.0,e));
+  return smoothstep(0.30,0.70,s/6.0)*nearBody(p);
 }
 float shadeGate(vec3 c,vec2 p){
   if(uSkinOnly<0.5)return 1.0;
-  if(uRecog>1.5&&uRecog<2.5&&uHasMask>0.5)return texture2D(uMask,p/uRes).r;
   if(uRecog>0.5&&uRecog<1.5&&uCnt.x>0.5)return smoothstep(-0.03,0.03,scoreC(c));
-  if(uRef.w>0.5){ // tono de piel medido en el propio cuerpo
-    vec3 a=c/(dot(c,vec3(0.333))+0.04),b=uRef.rgb/(dot(uRef.rgb,vec3(0.333))+0.04);
-    return 1.0-smoothstep(0.17,0.34,length(a-b));
-  }
+  if(uRef.w>0.5)return refGate(c,0.17,0.34);
   return skin(c);
 }
 vec2 zoneDisp(vec4 ZA,vec4 ZB,vec2 p,float mw){
@@ -203,29 +214,37 @@ vec2 zoneDisp(vec4 ZA,vec4 ZB,vec2 p,float mw){
 }
 void main(){
   vec2 p=vUv*uRes;
-  float mw=1.0;
-  if(uHasMask>0.5)mw=mix(1.0,maskAt(p),uProt);
-  vec2 src=p;
-  for(int k=0;k<${NW};k++){if(uB[k].w>0.5&&uB[k].w<1.5)src+=zoneDisp(uA[k],uB[k],p,mw);}
-  vec3 col=texture2D(uTex,src/uRes).rgb;
-  for(int k=0;k<${NW};k++){
-    if(uB[k].w>1.5){
-      vec2 dk=zoneDisp(uA[k],uB[k],p,1.0);
-      if(abs(dk.x)+abs(dk.y)>0.001){
-        float g=(uB[k].y*uB[k].z>=1.0)?bodyAt(p+dk):bodyAt(p);
-        col=mix(col,texture2D(uTex,(p+dk)/uRes).rgb,g);
-        src=mix(src,p+dk,g);
-      }
+  float oc=1.0;
+  for(int k=0;k<${NC};k++){
+    if(uCapR[k]>0.5){
+      vec2 a=uCap[k].xy,b=uCap[k].zw-a;float h=clamp(dot(p-a,b)/max(dot(b,b),1.0),0.0,1.0);
+      oc*=smoothstep(0.8,1.25,length(p-a-b*h)/uCapR[k]);
     }
   }
-  if(uShade>0.5){
-    float s=0.0,det=0.0,oc=1.0;
-    for(int k=0;k<${NC};k++){
-      if(uCapR[k]>0.5){
-        vec2 a=uCap[k].xy,b=uCap[k].zw-a;float h=clamp(dot(p-a,b)/max(dot(b,b),1.0),0.0,1.0);
-        oc*=smoothstep(0.8,1.25,length(p-a-b*h)/uCapR[k]);
+  vec2 D=vec2(0.0);
+  for(int k=0;k<${NW};k++){if(uB[k].w>0.5)D+=zoneDisp(uA[k],uB[k],p,uB[k].w>1.5?oc:1.0);}
+  vec2 src=p;float seen=-1.0;
+  vec3 col=texture2D(uTex,p/uRes).rgb;
+  float L=length(D);
+  if(L>0.25){
+    vec3 moved=texture2D(uTex,(p+D)/uRes).rgb;
+    float A=bodyAt(p+D);seen=A;
+    if(A<0.995){
+      // el fondo se queda como estaba; donde había cuerpo y ya no, se completa con la pared de al lado, en espejo
+      vec2 d=D/L;float f=max(2.0,uRes.x/420.0);
+      float B=max(bodyAt(p),clamp((bodyAt(p-d*f*0.5)+bodyAt(p-d*f))*0.7,0.0,1.0)*smoothstep(f,f*2.5,L));
+      if(B>0.005){
+        float a=0.0,b=L;
+        for(int i=0;i<7;i++){float m=(a+b)*0.5;if(max(body1(p+d*m),body1(p+d*(m-f)))>0.5)a=m;else b=m;}
+        vec2 q=p+d*(2.0*b+f);
+        vec3 fill=texture2D(uTex,q/uRes).rgb;
+        col=mix(col,fill,B*(1.0-bodyAt(q)));
       }
     }
+    col=mix(col,moved,A);src=mix(p,p+D,step(0.5,A));
+  }
+  if(uShade>0.5){
+    float s=0.0,det=0.0;
     for(int k=0;k<${NM};k++){
       if(uMC[k].w>0.01){
         float ca=cos(uMB[k].x),sa=sin(uMB[k].x);
@@ -272,7 +291,7 @@ void main(){
     }
   }
   if(uDebug>0.5){
-    float b=uRecog>0.5&&uRecog<1.5&&uCnt.x<0.5?skin(texture2D(uTex,p/uRes).rgb):bodyAt(p);
+    float b=seen<0.0?bodyAt(p):seen;
     col=mix(col,mix(vec3(0.95,0.2,0.2),vec3(0.2,0.95,0.3),b),0.5);
   }
   gl_FragColor=vec4(col,1.0);
@@ -301,12 +320,12 @@ function init(canvas){
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
-  T={v:tex(),m:tex(),a:tex(),p:tex(),q0:tex(),b1:tex(),b2:tex()};fb=gl.createFramebuffer();
+  T={v:tex(),a:tex(),p:tex(),q0:tex(),b1:tex(),b2:tex()};fb=gl.createFramebuffer();
   gl.bindTexture(gl.TEXTURE_2D,T.a);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,TS*4,TS*4,0,gl.RGBA,gl.UNSIGNED_BYTE,atlas||buildAtlas());
   gl.bindTexture(gl.TEXTURE_2D,T.p);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,PT*3,PT*3,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
   gl.useProgram(prog);
-  ['uTex','uMask','uAtlas','uPaint','uB1','uB2'].forEach((u,i)=>gl.uniform1i(U[u],i));
+  ['uTex','uAtlas','uPaint','uB1','uB2'].forEach((u,i)=>gl.uniform1i(U[u],i));
   if(W)size(W,H);
 }
 function size(w,h){
@@ -328,9 +347,9 @@ function draw(s){
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   }
   gl.useProgram(prog);gl.viewport(0,0,W,H);
-  [T.v,T.m,T.a,T.p,T.b1,T.b2].forEach((t,i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);});
+  [T.v,T.a,T.p,T.b1,T.b2].forEach((t,i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);});
   const A=new Float32Array(NW*4),B=new Float32Array(NW*4),MA=new Float32Array(NM*4),MB=new Float32Array(NM*4),MC=new Float32Array(NM*4);
-  s.warps.slice(0,NW).forEach((z,i)=>{A.set([z.cx,z.cy,mx(z.rx,1),mx(z.ry,1)],i*4);B.set([z.ang,z.sx,z.sy,z.free?2:1],i*4);});
+  s.warps.slice(0,NW).forEach((z,i)=>{A.set([z.cx,z.cy,mx(z.rx,1),mx(z.ry,1)],i*4);B.set([z.ang,z.sx,z.sy,z.tor?2:1],i*4);});
   s.muscles.slice(0,NM).forEach((z,i)=>{MA.set([z.cx,z.cy,mx(z.rx,1),mx(z.ry,1)],i*4);MB.set([z.ang,z.tile+(z.tor?16:0),z.k,z.turn],i*4);MC.set([z.flip,z.soft,z.detail,z.o],i*4);});
   const bo=new Float32Array(18),bg=new Float32Array(18);
   s.body.forEach((c,i)=>bo.set(c,i*3));s.bg.forEach((c,i)=>bg.set(c,i*3));
@@ -342,8 +361,10 @@ function draw(s){
   s.paint.forEach(z=>{PA.set([z.cx,z.cy,mx(z.rx,1),mx(z.ry,1)],z.tile*4);PB.set([z.ang,z.o,z.turn,z.tor?1:0],z.tile*4);});
   s.caps.slice(0,NC).forEach((c,i)=>{CA.set(c.slice(0,4),i*4);CR[i]=c[4];});
   gl.uniform4fv(U.uPA,PA);gl.uniform4fv(U.uPB,PB);gl.uniform4fv(U.uCap,CA);gl.uniform1fv(U.uCapR,CR);
+  const BA=new Float32Array(NB*4),BR=new Float32Array(NB);s.bones.slice(0,NB).forEach((c,i)=>{BA.set(c.slice(0,4),i*4);BR[i]=c[4];});
+  gl.uniform4fv(U.uBone,BA);gl.uniform1fv(U.uBoneR,BR);
   gl.uniform4f(U.uRef,...(s.ref||[0,0,0]),s.ref?1:0);
-  const f={uProt:s.prot,uHasMask:s.hasMask?1:0,uInner:s.inner,uRecog:s.recog,uBias:.6+s.tol*1.2,uTol:.03+s.tol*.25,uDebug:s.debug?1:0,uShade:s.shade?1:0,uSkinOnly:s.skinOnly?1:0,uGloss:s.gloss};
+  const f={uInner:s.inner,uRecog:s.recog,uBias:.6+s.tol*1.2,uTol:.03+s.tol*.25,uDebug:s.debug?1:0,uShade:s.shade?1:0,uSkinOnly:s.skinOnly?1:0,uGloss:s.gloss};
   for(const k in f)gl.uniform1f(U[k],f[k]);
   gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
 }

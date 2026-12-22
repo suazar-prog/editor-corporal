@@ -1,5 +1,5 @@
 /* Primero la red (para recibir mejoras) y, sin conexión, la copia guardada */
-const C='cuerpo-v4',M='detector-1',F=['./','index.html','engine.js?v=4','body.js?v=4','app.js?v=4','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'];
+const C='cuerpo-v5',M='detector-1',F=['./','index.html','engine.js?v=5','body.js?v=5','app.js?v=5','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C&&x!==M).map(x=>caches.delete(x)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',e=>{
