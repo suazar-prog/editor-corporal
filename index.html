@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Editor corporal de vídeo</title>
+<meta name="claude:search" content="Editor de vídeo en el navegador para remodelar el cuerpo. Subes un vídeo, ensanchas o afinas zonas dibujadas a mano, añades definición muscular (abdomen, pecho, brazos, espalda, piernas) con plantillas de luz y sombra o con un pincel, y las zonas siguen el movimiento. Tiene deshacer y rehacer, comparación con el original y exportación. Parecido a PrettyUp o Manlook, con más control manual.">
+<!--PWA-->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cuerpo">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#141416">
+<!--/PWA-->
+<style>
+:root{--bg:#141416;--card:#1e1e21;--ink:#f1f1f3;--mute:#a0a0a8;--line:#33333a;--acc:#ffb454;--accink:#1a1206;--warn:#ff9d7a}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+button,.btn{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:9px 13px;cursor:pointer;touch-action:manipulation}
+button.primary,.btn.primary{background:var(--acc);color:var(--accink);border-color:var(--acc);font-weight:600}
+button.on{background:var(--acc);color:var(--accink);border-color:var(--acc)}
+button:disabled{opacity:.35;cursor:default}
+button:focus-visible,input:focus-visible,.btn:focus-within{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+.app{height:100vh;height:100dvh;max-width:1180px;margin:0 auto;display:flex;flex-direction:column;padding:calc(6px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 0 calc(12px + env(safe-area-inset-left))}
+.top{display:flex;gap:8px;align-items:center;margin-bottom:6px;flex:none}
+.top h1{font-size:1rem;margin:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ic{padding:0;width:42px;height:42px;display:grid;place-items:center;flex:none}
+.ic svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.main{flex:1;min-height:0;display:flex;flex-direction:column;gap:6px}
+.left{flex:none}
+.right{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.stage{position:relative;background:#000;border-radius:12px;overflow:hidden;min-height:130px;display:flex;align-items:center;justify-content:center}
+.cvbox{position:relative;display:inline-block;max-width:100%;line-height:0}
+#cv{display:block;max-width:100%;max-height:42vh;max-height:42dvh;width:auto;height:auto;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#ov{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+.marking #cv{cursor:crosshair}
+.empty{color:#b9b9c0;text-align:center;padding:34px 18px;font-size:.95rem}
+.empty .btn{display:inline-block;margin-top:14px}
+#vid{position:absolute;width:2px;height:2px;opacity:.01;left:0;top:0;pointer-events:none}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px;margin:0;touch-action:pan-y}
+.time{display:flex;gap:8px;align-items:center;margin-top:6px}
+.time span{font-variant-numeric:tabular-nums;color:var(--mute);font-size:.8rem;white-space:nowrap}
+.status{font-size:.86rem;color:var(--mute);min-height:1.4em;margin-top:2px}
+.status.warn{color:var(--warn)}
+@media (min-width:860px){.main{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr);gap:14px}#cv{max-height:calc(100vh - 230px)}}
+@media (max-width:859px) and (orientation:landscape){.main{flex-direction:row}.left,.right{flex:1}#cv{max-height:52vh}}
+</style>
+<div class="app">
+  <div class="top">
+    <h1>Editor corporal</h1>
+    <button class="ic" id="undo" disabled aria-label="Deshacer" title="Deshacer"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+    <button class="ic" id="redo" disabled aria-label="Rehacer" title="Rehacer"><svg viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+    <button class="ic" id="cmp" disabled aria-label="Mantén pulsado para ver el original" title="Mantén pulsado para ver el original"><svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <label class="btn ic" for="file" title="Abrir vídeo" aria-label="Abrir vídeo"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></label>
+  </div>
+  <div class="main">
+    <div class="left">
+      <div class="stage" id="stage">
+        <div class="empty" id="empty">El vídeo no sale de tu dispositivo.<br><label class="btn primary" for="file">Elegir vídeo</label></div>
+        <div class="cvbox" id="cvbox" hidden><canvas id="cv"></canvas><canvas id="ov"></canvas></div>
+        <video id="vid" playsinline webkit-playsinline preload="auto"></video>
+      </div>
+      <input type="file" id="file" accept="video/*">
+      <div class="time">
+        <button class="ic" id="play" disabled aria-label="Reproducir o pausar"><svg viewBox="0 0 24 24"><path id="playIcon" d="M7 4v16l13-8Z"/></svg></button>
+        <input type="range" id="seek" min="0" max="1000" value="0" disabled aria-label="Posición del vídeo">
+        <span id="tlabel">0:00 / 0:00</span>
+      </div>
+      <div class="status" id="status" role="status"></div>
+    </div>
+<style>
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
+h2{font-size:1rem;margin:0 0 4px}
+.note{font-size:.84rem;color:var(--mute);margin:0 0 10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+#cancelTrack{padding:5px 12px;margin-top:4px}
+.ctl{margin:0 0 8px}
+.ctl label{display:flex;justify-content:space-between;font-size:.92rem}
+.ctl b{font-variant-numeric:tabular-nums;color:var(--mute);font-weight:500}
+.ctl small{display:block;color:var(--mute);font-size:.78rem;margin-top:-3px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.chip{border-radius:999px;padding:6px 12px;font-size:.88rem}
+.tpls{display:flex;gap:8px;overflow-x:auto;margin:0 -14px;padding:0 14px 6px;scrollbar-width:thin}
+.tpl{flex:none;width:74px;padding:5px 4px 6px;font-size:.76rem;line-height:1.2;display:flex;flex-direction:column;align-items:center;gap:4px}
+.tpl canvas{width:100%;max-width:76px;border-radius:7px}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{border:0;border-radius:0;flex:1;padding:9px 6px;font-size:.88rem}
+.chk{display:flex;gap:9px;align-items:center;font-size:.92rem;margin:8px 0}
+.chk input{width:19px;height:19px;accent-color:var(--acc)}
+summary{cursor:pointer;font-size:.95rem;padding:4px 0}
+.lbl{font-size:.82rem;color:var(--mute);margin-top:10px}
+.sw{display:flex;gap:7px;flex-wrap:wrap;margin-top:6px;min-height:6px}
+.sw button{width:32px;height:32px;border-radius:8px;border:2px solid var(--line);padding:0}
+.follow{border-top:1px solid var(--line);margin-top:12px;padding-top:4px}
+</style>
+    <div class="right">
+      <section id="p-shape">
+        <div class="card">
+          <h2>Forma</h2>
+          <p class="note">Dibuja una zona y ensánchala, afínala o alárgala.</p>
+          <button id="zNew" class="primary">Nueva zona</button>
+          <div class="chips" id="l-warp"></div>
+          <div id="c-warp"></div>
+        </div>
+        <div class="card"><details>
+          <summary>Detección automática del cuerpo</summary>
+          <p class="note" style="margin-top:6px">Con el cuerpo entero a la vista. Descarga un detector la primera vez.</p>
+          <div class="row" style="margin-top:0"><button id="aOn">Activar detector</button><button id="mark">Marcar 6 puntos a mano</button><button id="aOff" hidden>Quitar</button></div>
+          <div id="c-auto" style="margin-top:12px"></div>
+        </details></div>
+      </section>
+      <section id="p-muscle" hidden>
+        <div class="card">
+          <h2>Músculo</h2>
+          <p class="note">Elige una zona y encájala sobre tu cuerpo con las asas o con dos dedos.</p>
+          <div class="tpls" id="tpls"></div>
+          <div class="chips" id="l-muscle"></div>
+          <div id="c-muscle"></div>
+        </div>
+        <div class="card"><h2>Luz</h2><p class="note">Pon la luz donde está en tu vídeo: es lo que más ayuda a que parezca real.</p><div id="c-light"></div></div>
+      </section>
+      <section id="p-brush" hidden>
+        <div class="card">
+          <h2>Pincel</h2>
+          <p class="note">Traza tú las líneas. La sombra marca el surco y la luz, el músculo de al lado.</p>
+          <div class="seg" id="bseg"><button data-b="s">Sombra</button><button data-b="l">Luz</button><button data-b="e">Borrar</button></div>
+          <div id="c-brush" style="margin-top:12px"></div>
+          <div class="row" style="margin-top:0"><button id="bClear">Borrar todos los trazos</button></div>
+          <div id="c-paint"></div>
+        </div>
+      </section>
+      <section id="p-body" hidden>
+        <div class="card">
+          <h2>Cuerpo y fondo</h2>
+          <p class="note">Decide qué se considera cuerpo, para que el fondo no se mueva ni se pinte.</p>
+          <div class="seg" id="rseg"><button data-r="1">Colores</button><button data-r="3">Piel</button><button data-r="2">IA</button><button data-r="0">Nada</button></div>
+          <p class="note" id="rnote" style="margin:10px 0 0"></p>
+          <div id="colorTools">
+            <div class="row"><button id="tBody">Marcar cuerpo</button><button id="tBg">Marcar fondo</button></div>
+            <div class="lbl">Cuerpo (toca una muestra para quitarla)</div><div class="sw" id="swBody"></div>
+            <div class="lbl">Fondo</div><div class="sw" id="swBg"></div>
+            <div id="c-tol" style="margin-top:12px"></div>
+          </div>
+          <label class="chk"><input type="checkbox" id="dbg"> Ver qué reconoce (verde: cuerpo, rojo: fondo)</label>
+        </div>
+      </section>
+      <section id="p-export" hidden>
+        <div class="card">
+          <h2>Guardar</h2>
+          <p class="note">Se graba a velocidad real: tarda lo que dura el vídeo. No salgas de la app mientras tanto.</p>
+          <div class="row"><button id="export" class="primary" disabled>Crear vídeo</button><button id="save" class="primary" hidden>Guardar en el dispositivo</button></div>
+          <div class="status" id="expStatus" style="margin-top:10px" role="status"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+<style>
+.tabs{flex:none;margin:0 -12px;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:center;padding:4px 6px calc(4px + env(safe-area-inset-bottom))}
+.tabs button{flex:1;max-width:150px;border:0;background:none;color:var(--mute);font-size:.72rem;padding:6px 2px;display:flex;flex-direction:column;align-items:center;gap:2px;border-radius:8px}
+.tabs button.cur{color:var(--acc)}
+.tabs svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+</style>
+  <nav class="tabs" id="tabs" aria-label="Herramientas">
+    <button data-t="shape"><svg viewBox="0 0 24 24"><path d="M8 3c0 5 2 6 2 9s-2 4-2 9M16 3c0 5-2 6-2 9s2 4 2 9"/></svg>Forma</button>
+    <button data-t="muscle"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="6" height="5" rx="2"/><rect x="13" y="3" width="6" height="5" rx="2"/><rect x="5" y="10" width="6" height="5" rx="2"/><rect x="13" y="10" width="6" height="5" rx="2"/><path d="M6 18c2 3 4 3 6 3s4 0 6-3"/></svg>Músculo</button>
+    <button data-t="brush"><svg viewBox="0 0 24 24"><path d="m14 5 5 5L9 20H4v-5Z"/></svg>Pincel</button>
+    <button data-t="body"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21c0-5 4-7 8-7s8 2 8 7"/></svg>Cuerpo</button>
+    <button data-t="export"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 20h14"/></svg>Guardar</button>
+  </nav>
+</div>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
