@@ -20,8 +20,8 @@
 :root{color-scheme:dark;--bg:#000;--panel:#161618;--raise:#232326;--line:#39393f;--ink:#f6f3ef;--mute:#a7a4a1;--acc:#ff6b4e;--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
-html.strip,html.strip body{background:var(--panel);--sb:0px}
-html.strip .app,html.strip .hero{background:var(--bg)}
+html.corto,html.corto body{background:var(--panel);--sb:0px}
+html.corto .app,html.corto .hero{background:var(--bg)}
 html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
 body{background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
 button,.btn{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
@@ -63,11 +63,13 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 #toExport{min-height:36px;padding:0 17px;border-radius:18px;background:var(--ink);color:#0b0b0c;font-weight:600;font-size:15px}
 .stage{grid-area:stage;position:relative;overflow:hidden;display:grid;place-items:center;touch-action:none}
 .cvbox{position:relative;line-height:0;will-change:transform}
-#cv,#ov{position:absolute;inset:0;width:100%;height:100%}
+#cv,#ov,.cvbox .gl{position:absolute;inset:0;width:100%;height:100%}
 #cv{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #ov{pointer-events:none}
 .marking #cv{cursor:crosshair}
 #vid{position:absolute;width:2px;height:2px;opacity:.01;left:0;top:0;pointer-events:none}
+.crudo #vid{inset:0;width:100%;height:100%;object-fit:contain;opacity:1}
+.crudo #cv,.crudo .cvbox .gl{opacity:0}
 #badge{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:var(--ink);color:#0b0b0c;font-size:14px;font-weight:600;padding:5px 14px;border-radius:15px;pointer-events:none}
 #unzoom{position:absolute;top:8px;right:10px;min-width:52px;height:40px;padding:0 12px;border-radius:20px;background:rgba(28,28,31,.92);font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
 #toast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100% - 28px);background:rgba(28,28,31,.95);border-radius:20px;padding:9px 16px;font-size:14px;line-height:1.35;pointer-events:none;transition:opacity .25s}
@@ -260,10 +262,10 @@ dialog .big{width:100%;margin-top:10px}
   <button id="export" class="big">Crear vídeo</button>
   <button id="expClose" class="big alt">Seguir editando</button>
 </dialog>
-<script src="engine.js?v=7"></script>
-<script src="hero.js?v=7"></script>
-<script src="wait.js?v=7"></script>
-<script src="body.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="engine.js?v=8"></script>
+<script src="hero.js?v=8"></script>
+<script src="wait.js?v=8"></script>
+<script src="body.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

@@ -5,6 +5,8 @@ const Wait=(()=>{
 const $=i=>document.getElementById(i),N=60,BONES=[[5,6],[11,12],[5,11],[6,12],[5,7],[7,9],[6,8],[8,10],[11,13],[13,15],[12,14],[14,16]];
 const TIPS=['Todo lo que edites seguirá al cuerpo en cada pose.','Mantén pulsado «Original» para ver el antes y el después.','Puedes ampliar con dos dedos para pintar con detalle.','El fondo se queda quieto aunque cambies la forma.','Si algo no te convence, siempre puedes deshacer.'];
 const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
+// bloquea los controles, pero no el visor: algunos navegadores dejan de dibujar lo que está inerte
+const block=v=>document.querySelectorAll('.app>*:not(.stage)').forEach(e=>{e.inert=v;});
 let pt=0,bl=null,open=false,goal=0,cap=0,p=0,last=0,raf=0,tipT=0,tip=0,phase='',t0=0,rate=0,rt=0,rf=0,eta=-1,etaT=0,cam=null,lens,lx,D=0,mc=null,ec=null,pc=null,lock=null,shownP=-1,onCancel=null,ending=0;
 const SPAN={open:[0,.07],load:[.07,.17],run:[.17,1]};
 function size(){const r=lens.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);D=Math.max(64,Math.min(640,Math.round(r.width*d)));lens.width=lens.height=D;pc=mk(D,D);const t=$('ticks'),q=t.getBoundingClientRect();t.width=t.height=Math.round(q.width*d);shownP=-1;}
@@ -56,7 +58,7 @@ function tick(n){
 return {
   get open(){return open;},
   start(cancel){
-    onCancel=cancel;open=true;ending=0;p=goal=0;cap=SPAN.open[1]*.9;cam=null;rate=0;rt=0;eta=-1;phase='';const w=$('wait');w.hidden=false;w.classList.remove('out');document.querySelector('.app').inert=true;document.querySelector('.hero').inert=true;
+    onCancel=cancel;open=true;ending=0;p=goal=0;cap=SPAN.open[1]*.9;cam=null;rate=0;rt=0;eta=-1;phase='';const w=$('wait');w.hidden=false;w.classList.remove('out');block(true);document.querySelector('.hero').inert=true;
     lens=$('lens');lx=lens.getContext('2d');size();$('aura').getContext('2d').clearRect(0,0,16,16);tip=Math.floor(Math.random()*TIPS.length);txt('wTip',TIPS[tip]);setPhase('open','Abriendo tu vídeo','');
     w.focus({preventScroll:true});last=tipT=performance.now();if(!raf)raf=requestAnimationFrame(tick);
     try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(l=>{if(open)lock=l;else l.release();}).catch(()=>{});}catch(e){}
@@ -76,7 +78,7 @@ return {
     if(!open||ending)return Promise.resolve();ending=1;goal=cap=1;if(ok){setPhase('fin','Cuerpo reconocido','');}
     return new Promise(r=>setTimeout(()=>{if(!open)return r();$('wait').classList.add('out');setTimeout(()=>{this.close();r();},480);},ok?760:0));
   },
-  close(){open=false;if(raf)cancelAnimationFrame(raf);raf=0;$('wait').hidden=true;document.querySelector('.app').inert=false;document.querySelector('.hero').inert=false;if(lock){lock.release().catch(()=>{});lock=null;}},
+  close(){open=false;if(raf)cancelAnimationFrame(raf);raf=0;$('wait').hidden=true;block(false);document.querySelector('.hero').inert=false;if(lock){lock.release().catch(()=>{});lock=null;}},
   cancel(){if(open&&!ending){this.close();if(onCancel)onCancel();}},
   resize(){if(open)size();}
 };

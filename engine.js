@@ -333,7 +333,8 @@ function tex(){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
   for(const f of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,f,gl.LINEAR);
   for(const f of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,f,gl.CLAMP_TO_EDGE);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));return t;}
-function init(canvas){
+function init(canvas,again){
+  if(again){const x=gl&&!gl.isContextLost()&&gl.getExtension('WEBGL_lose_context');gl=null;if(x)x.loseContext();}
   gl=gl||canvas.getContext('webgl',{alpha:false,antialias:false});
   if(!gl)throw new Error('tu navegador no tiene WebGL');
   prog=compile(VS,FS);bprog=compile(VF,FB);kprog=compile(VF,FK);for(const u of ['uTex','uS0','uS1','uRes','uP0','uP1'])UK[u]=gl.getUniformLocation(kprog,u);sid=[0,0];
@@ -359,6 +360,13 @@ function size(w,h){
   for(const t of [T.q0,T.b1,T.b2]){gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,qw,qh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);}
 }
 function upload(which,src){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,T[which]);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);}
+/* ¿ha quedado algo pintado? el valor más alto en cinco filas completas; hay que llamarlo justo después de draw */
+function peek(){
+  const o=new Uint8Array(W*4);let m=0;gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  for(let j=1;j<6&&m<40;j++){gl.readPixels(0,Math.floor(H*j/6),W,1,gl.RGBA,gl.UNSIGNED_BYTE,o);for(let i=0;i<o.length;i+=4)m=Math.max(m,o[i],o[i+1],o[i+2]);}
+  return m;
+}
+const lost=()=>!gl||gl.isContextLost(),fault=()=>gl?gl.getError():-1;
 function tile(i,c){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,T.p);gl.texSubImage2D(gl.TEXTURE_2D,0,(i%3)*PT,Math.floor(i/3)*PT,gl.RGBA,gl.UNSIGNED_BYTE,c);}
 function blurPass(from,to,dx,dy){
   gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,to,0);
@@ -486,5 +494,5 @@ function pick(pyr,g,isBody){
   const body=isBody?all.filter(p=>isBody(p.x,p.y)):all;
   const L=body.length>=14?body:all;L.sort((a,b)=>b.e-a.e);return L.slice(0,90);
 }
-return {TPL,NW,NM,NP,PT,tile,init,size,upload,draw,buildAtlas,thumb,hero,pyramid,lk,robust,pick,app};
+return {peek,lost,fault,TPL,NW,NM,NP,PT,tile,init,size,upload,draw,buildAtlas,thumb,hero,pyramid,lk,robust,pick,app};
 })();

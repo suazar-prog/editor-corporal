@@ -80,19 +80,23 @@ function tick(n){
 }
 const wake=()=>{if(on&&!raf)raf=requestAnimationFrame(tick);};
 function aim(e){if(!box)size();const h=box.height;goal=[Math.max(-1.5,Math.min(1.5,(e.clientX-box.left-box.width/2)/h*2)),Math.max(-.9,Math.min(1.25,1-(e.clientY-box.top)/h*2))];free=performance.now();wake();}
+let back=null,tries=0;addEventListener('resize',()=>{if(on){size();wake();}});
+/* al entrar en el editor devuelve toda su memoria gráfica; al volver a la portada se monta de nuevo */
+function free_(){on=false;if(raf)cancelAnimationFrame(raf);raf=0;if(!gl||!cv)return;const x=gl.getExtension('WEBGL_lose_context');gl=null;if(x)x.loseContext();const n=cv.cloneNode(false);n.width=n.height=1;cv.width=cv.height=1;cv.replaceWith(n);cv=n;}
 async function start(c,fallback){
-  cv=c;
+  cv=c;back=fallback;shown=0;box=null;
   try{
     gl=c.getContext('webgl',{alpha:false,antialias:false,depth:false,powerPreference:'low-power'});if(!gl)throw new Error('sin WebGL');
-    program();const[a,b]=await Promise.all([img('hero/relieve.webp?v=7'),img('hero/piel.webp?v=7')]);
+    program();const[a,b]=await Promise.all([img('hero/relieve.webp?v=8'),img('hero/piel.webp?v=8')]);
+    if(!gl||cv!==c)return; // se eligió vídeo mientras cargaba
     tex(0,a,gl.LUMINANCE);tex(1,b,gl.RGB);
     c.addEventListener('pointerdown',e=>{held=true;try{c.setPointerCapture(e.pointerId);}catch(_){}aim(e);});
     c.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'||held)aim(e);});
     for(const k of['pointerup','pointercancel'])c.addEventListener(k,()=>{held=false;free=performance.now();});
-    c.addEventListener('webglcontextlost',e=>{e.preventDefault();on=false;});
-    addEventListener('resize',()=>{if(on){size();wake();}});
+    c.addEventListener('webglcontextlost',e=>{e.preventDefault();if(cv!==c)return;on=false;if(tries++<3)setTimeout(()=>{if(cv!==c)return;gl=null;const n=c.cloneNode(false);c.replaceWith(n);if(document.body.classList.contains('start'))start(n,back);else cv=n;},700);});
+    
     on=document.body.classList.contains('start');size();t0=last=performance.now();free=-1e9;wake();
   }catch(e){console.warn(e);const n=c.cloneNode(false);c.replaceWith(n);cv=null;fallback(n);}
 }
-return {start,stop(){on=false;},go(){if(gl&&cv){on=true;size();last=performance.now();wake();}},draw:(x,y)=>{size();draw(1,[x,y],1);return cv.toDataURL('image/png');}};
+return {start,stop:free_,go(){if(!gl&&cv&&back)start(cv,back);},draw:(x,y)=>{size();draw(1,[x,y],1);return cv.toDataURL('image/png');}};
 })();

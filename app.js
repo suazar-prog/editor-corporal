@@ -89,7 +89,7 @@ async function startBody(url){
     await Body.analyse(url,W,H,video.duration||1,(k,f,x)=>{
       if(k==='frame')return Wait.frame(f,x);
       if(k==='load'){loadF=f;Wait.loading(f);}else if(k==='run'){bodyState='run';if(!skinRef)measureSkin();resolve();}
-      else{bodyState=f>.12?'done':'none';resolve();const ok=f>.12;Wait.done(ok).then(()=>{if(video.src!==url)return;say(ok?'Listo. Elige qué quieres mejorar.':'No veo un cuerpo claro en este vídeo. Las ediciones seguirán la textura de la zona.',!ok);polish();});}
+      else{bodyState=f>.12?'done':'none';resolve();const ok=f>.12;Wait.done(ok).then(()=>{if(video.src!==url)return;const b=$('cvbox');b.style.display='none';b.offsetHeight;b.style.display='';fitView();checkT=0;fine=0;if(why.trim())say(why,true,true);else say(ok?'Listo. Elige qué quieres mejorar.':'No veo un cuerpo claro en este vídeo. Las ediciones seguirán la textura de la zona.',!ok);polish();});}
       chip();if($('exp').open&&!exporting)expUI();
     });
   }catch(e){console.error(e);if(video.src!==url)return;Wait.close();if(!Body.done){bodyState='none';say('No he podido cargar el reconocimiento del cuerpo. Revisa la conexión y vuelve a abrir el vídeo.',true);resolve();}chip();}
@@ -347,9 +347,53 @@ function autoZones(){
   });
   return out.slice(0,6);
 }
+/* ---------- Vigilante del dibujo ----------
+   En algunos móviles el sistema retira la memoria gráfica o entrega fotogramas vacíos y el visor se queda negro.
+   Se compara lo dibujado con el propio vídeo y, si no coincide, se prueba otro camino, del más barato al más drástico. */
+let gcv=cv,via='gl',step=0,checkT=0,fine=0,badN=0,lostT=0,nudged=0,dark=[],why='',reopening=false;
+const flat=document.createElement('canvas'),probe=document.createElement('canvas');probe.width=probe.height=4;const px4=probe.getContext('2d',{willReadFrequently:true});
+function healthy(){step=0;fine=0;badN=0;nudged=0;dark=[];why='';checkT=0;document.body.classList.remove('crudo');}
+function feed(){
+  try{
+    if(via==='gl'){Engine.upload('v',video);return true;}
+    if(flat.width!==W||flat.height!==H){flat.width=W;flat.height=H;}flat.getContext('2d').drawImage(video,0,0,W,H);Engine.upload('v',flat);return true;
+  }catch(e){if(via==='gl'){via='2d';return feed();}return false;}
+}
+/* brillo del vídeo por zonas */
+function truth(){px4.drawImage(video,0,0,4,4);const d=px4.getImageData(0,0,4,4).data,r=[];for(let j=1;j<4;j++)for(let i=1;i<4;i++){let m=0;for(const a of[0,1])for(const b of[0,1]){const k=((j-a)*4+i-b)*4;m+=d[k]+d[k+1]+d[k+2];}r.push(m/12);}return r;}
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+function watch(){
+  const n=performance.now();if(exporting||n-checkT<(fine>2?4000:220))return;checkT=n;
+  let g,v;try{g=Engine.peek();v=avg(truth());}catch(e){return;}
+  if(g>7){fine++;badN=0;dark=[];if(why){why='';document.body.classList.remove('crudo');}return;}
+  if(v<=9){ // el propio vídeo sale negro: o es una toma oscura o no está llegando el fotograma; lo aclara la tira de abajo
+    const t=video.currentTime;if(Wait.open||filmLight(t)<22)return;
+    if(++badN>4&&video.paused&&nudged<2){ // lo despierta con un instante de reproducción; si no basta, lo abre de nuevo
+      badN=0;const m=video.muted,end=()=>{video.pause();video.currentTime=t;video.muted=m;};if(++nudged===2){reopening=true;video.load();}video.muted=true;video.play().then(end).catch(end);
+    }else if(nudged>1&&badN>4){document.body.classList.add('crudo');if(!why)why=' ';if(!dark.some(x=>Math.abs(x-t)<.25)){dark.push(t);if(dark.length>2)repair(true);}}
+    return;
+  }
+  if(++badN>=3)repair();
+}
+function filmLight(t){const n=frames.length,f=n&&frames[Math.min(n-1,Math.floor(t/(video.duration||1)*n))];if(!f)return 0;px4.drawImage(f,0,0,4,4);const d=px4.getImageData(0,0,4,4).data;let m=0;for(let i=0;i<64;i++)if(i%4<3)m+=d[i];return m/48;}
+function repair(last){
+  if(step>2)return;badN=0;fine=0;step=last?3:step+1;console.warn('visor: reparación',step,Engine.fault(),Engine.lost());
+  if(step===1)via='2d';else if(step===2)rebuild();
+  else if(step===3){document.body.classList.add('crudo');why=('No puedo dibujar los cambios en este vídeo. Hazme una captura de este mensaje. Código: '+[last?'V':'G',Engine.lost()?'L':'',Engine.fault(),video.videoWidth+'x'+video.videoHeight,video.readyState,(navigator.userAgent.match(/OS (\d+_\d+)/)||[])[1]||'?'].join('-'));say(why,true,true);}
+}
+/* lienzo nuevo: el de siempre sigue debajo del dedo, pero dibuja otro */
+function rebuild(){
+  const n=document.createElement('canvas');n.className='gl';n.width=W||2;n.height=H||2;n.setAttribute('aria-hidden','true');
+  const old=gcv;gcv=n;guard(n);if(old!==cv)old.remove();$('cvbox').insertBefore(n,cv);cv.style.opacity=0;
+  try{Engine.init(n,true);for(let i=0;i<9;i++)if(tBase[i])dirty.add(i);ready=!!(W&&video.videoWidth);}catch(e){ready=!!W;step=2;repair();}
+}
+function guard(c){
+  c.addEventListener('webglcontextlost',e=>{if(c!==gcv)return;e.preventDefault();ready=false;clearTimeout(lostT);lostT=setTimeout(()=>{if(c===gcv&&Engine.lost())rebuild();},1300);});
+  c.addEventListener('webglcontextrestored',()=>{if(c!==gcv)return;clearTimeout(lostT);try{Engine.init(c);for(let i=0;i<9;i++)if(tBase[i])dirty.add(i);ready=!!(W&&video.videoWidth);}catch(e){rebuild();}});
+}
 function render(){
   const t=curT(),off=comparing&&!exporting;
-  try{Engine.upload('v',video);}catch(e){return;}
+  if(!feed())return;
   if(dirty.size){dirty.forEach(i=>Engine.tile(i,tCtx(i).canvas));dirty.clear();}
   const warps=off?[]:autoZones(),muscles=[],paint=[];
   if(!off){
@@ -362,6 +406,7 @@ function render(){
   }
   Engine.draw({warps,muscles,paint,mask:warps.length||muscles.length||paint.length||showMask?Body.mask(t):null,caps:muscles.length||paint.length||warps.length?Body.arms(t):[],shade:muscles.length>0||paint.length>0,body:S.body,bg:S.bg,light:S.light*Math.PI/180,gloss:S.gloss/55,ref:skinRef,
     bones:warps.length||showMask?Body.bones(t):[],inner:.8-.45*S.soft/100,recog:S.recog,tol:S.tol/100,skinOnly:S.skinOnly,debug:showMask&&S.recog>0&&!exporting&&!off});
+  watch();
   overlay(t);
 }
 const hsize=()=>{const r=cv.getBoundingClientRect();return r.width?W/r.width:1;};
@@ -389,7 +434,7 @@ function overlay(t){
 const fmt=t=>{t=Math.max(0,t||0);return Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');};
 function loop(){
   requestAnimationFrame(loop);
-  if(!ready||video.readyState<2||(Wait.open&&!$('wait').classList.contains('out')&&tickC++%30))return; // con la carga delante apenas se dibuja
+  if(!ready||video.readyState<2)return;
   if(!Wait.open)lookNow();headUI();if(bodyState==='done'&&!(tickC++%20))chip();
   if(!video.paused&&rvfc&&performance.now()-lastR<160)return;          // ya se dibuja con cada fotograma
   if(video.paused&&!drag&&!sliding&&!comparing&&!dirty.size&&++idle%4)return; // en reposo no gasta gráficos
@@ -481,7 +526,7 @@ function leave(){
 $('wX').onclick=()=>Wait.cancel();addEventListener('resize',()=>Wait.resize());
 $('file').addEventListener('change',e=>{
   const f=e.target.files[0];if(!f)return;if(exporting)return;
-  if(video.src)URL.revokeObjectURL(video.src);ready=false;$('heroMsg').textContent='';$('toast').classList.add('off');Wait.start(leave);
+  if(video.src)URL.revokeObjectURL(video.src);ready=false;reopening=false;$('heroMsg').textContent='';$('toast').classList.add('off');Wait.start(leave);
   video.src=URL.createObjectURL(f);video.muted=true;video.load();
   // iOS no entrega fotogramas hasta que el vídeo se ha reproducido un instante
   const p=video.play();if(p)p.then(()=>{video.pause();video.currentTime=0;}).catch(()=>{}).finally(()=>{video.muted=false;});
@@ -489,9 +534,10 @@ $('file').addEventListener('change',e=>{
 });
 video.addEventListener('error',()=>{if(video.src){leave();$('heroMsg').textContent='Este vídeo no se puede abrir en el navegador. Prueba con otro formato (MP4).';}});
 video.addEventListener('loadedmetadata',()=>{
+  if(reopening){reopening=false;return;}
   if(!video.videoWidth){leave();$('heroMsg').textContent='No se ha encontrado imagen en ese archivo.';return;}
   const s=Math.min(1,1920/Math.max(video.videoWidth,video.videoHeight));W=Math.round(video.videoWidth*s)&~1;H=Math.round(video.videoHeight*s)&~1;
-  cv.width=ov.width=W;cv.height=ov.height=H;Engine.size(W,H);
+  gcv.width=cv.width=ov.width=W;gcv.height=cv.height=ov.height=H;Engine.size(W,H);healthy();
   const keep={recog:S.recog,gloss:S.gloss,skinOnly:S.skinOnly};S={...fresh(),...keep};past=[];future=[];lastJ=JSON.stringify(S);selId=-1;blob=null;Body.stop();bodyState='load';loadF=0;
   rebuildPaint();$('cvbox').hidden=false;document.body.classList.remove('start');Hero.stop();bodyView=false;V.k=1;V.x=V.y=0;fitView();{const u=video.src;makeFilm(u).then(()=>{if(video.src===u)startBody(u);});}chip();
   ready=true;histUI();setTab(tab);icon();
@@ -527,7 +573,7 @@ $('exp').onclick=e=>{if(e.target===$('exp')&&!exporting)$('exp').close();};
 const expSay=(t,w)=>{$('expStatus').textContent=t;$('expStatus').style.color=w?'#ff9c85':'';};
 $('export').onclick=async()=>{
   if(exporting){aborted=true;return stopRec();}
-  if(!need())return;const m=mime();if(!m||!cv.captureStream)return expSay('Este navegador no puede crear vídeos desde la página.',true);
+  if(!need())return;const m=mime();if(!m||!gcv.captureStream)return expSay('Este navegador no puede crear vídeos desde la página.',true);
   ext=m[1];setTool('none');selId=-1;video.pause();
   // sonido por Web Audio: en iPhone el vídeo no ofrece captureStream
   let audio=[];
@@ -538,7 +584,7 @@ $('export').onclick=async()=>{
   exporting=true;aborted=false;histUI();refresh();expSay('Preparando…');expUI();$('play').disabled=$('seek').disabled=true;
   try{wake=await navigator.wakeLock.request('screen');}catch(e){}
   await seekTo(0);
-  const st=new MediaStream([...cv.captureStream(30).getVideoTracks(),...audio]);chunks=[];blob=null;
+  const st=new MediaStream([...gcv.captureStream(30).getVideoTracks(),...audio]);chunks=[];blob=null;
   const end=()=>{exporting=false;$('play').disabled=$('seek').disabled=false;histUI();try{wake&&wake.release();}catch(e){}wake=null;expUI();};
   try{rec=new MediaRecorder(st,{mimeType:m[0],videoBitsPerSecond:clamp(W*H*7,4e6,16e6)});}catch(e){end();return expSay('No se pudo empezar a grabar: '+e.message,true);}
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
@@ -570,7 +616,7 @@ function dl(f,name){const a=document.createElement('a');a.href=URL.createObjectU
 function fitScreen(){
   const s=navigator.standalone||matchMedia('(display-mode:standalone)').matches,port=innerHeight>innerWidth,full=port?Math.max(screen.width,screen.height):Math.min(screen.width,screen.height);
   const p=el('div');p.style.cssText='position:fixed;top:0;height:env(safe-area-inset-top,0px)';document.body.append(p);const top=p.offsetHeight;p.remove();
-  document.documentElement.classList.toggle('strip',!!s&&top>20&&full-innerHeight>20);
+  document.documentElement.classList.toggle('corto',!!s&&top>20&&full-innerHeight>20);
 }
 fitScreen();addEventListener('resize',fitScreen);
 
@@ -628,8 +674,7 @@ Hero.start($('hero'),c=>{ // sin WebGL: el torso de siempre, dibujado en 2D
  size();c.onpointermove=e=>{if(e.pointerType==='mouse'||e.buttons){const r=c.getBoundingClientRect();a=clamp(((e.clientX-r.left)/r.width-.5)*2.6,-1.4,1.4);if(!q)q=requestAnimationFrame(()=>{q=0;if(!ready)Engine.hero(c,a);});}};});
 
 /* ---------- Arranque ---------- */
-cv.addEventListener('webglcontextlost',e=>{e.preventDefault();ready=false;});
-cv.addEventListener('webglcontextrestored',()=>{try{Engine.init(cv);for(let i=0;i<9;i++)if(tBase[i])dirty.add(i);ready=!!W;}catch(e){say('Error de gráficos: '+e.message,true);}});
+guard(cv);
 try{Engine.init(cv);setTab('muscle');requestAnimationFrame(loop);}catch(e){say('Error de gráficos: '+e.message,true);}
 if('serviceWorker' in navigator&&!window.claude&&(location.protocol==='https:'||location.hostname==='127.0.0.1'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 window.__app={state:()=>S,size:()=>[W,H],view:V,render,geom,tileGeom,get body(){return bodyState;}};
