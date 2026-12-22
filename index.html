@@ -53,6 +53,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
 <symbol id="i-body" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.500"/><path d="M6.500 11.500 10 9.500h4l3.500 2M10 9.500l.4 5L9 21M14 9.500l-.4 5L15 21"/></symbol>
+<symbol id="i-full" viewBox="0 0 24 24"><path d="M4.500 9V6.500a2 2 0 0 1 2-2H9M15 4.500h2.500a2 2 0 0 1 2 2V9M19.500 15v2.500a2 2 0 0 1-2 2H15M9 19.500H6.500a2 2 0 0 1-2-2V15"/></symbol>
 </defs></svg>
 
 <style>
@@ -60,7 +61,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 .top{grid-area:top;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:calc(var(--st) + 6px) calc(14px + var(--sr)) 6px calc(14px + var(--sl))}
 .top .btn{display:grid;place-items:center;width:44px;height:44px;margin-left:-10px;border-radius:22px;color:var(--mute)}
 .top h1{font-size:16px;font-weight:600;margin:0;letter-spacing:-.01em}
-#toExport{min-height:36px;padding:0 17px;border-radius:18px;background:var(--ink);color:#0b0b0c;font-weight:600;font-size:15px}
+#toExport,#fSave{min-height:36px;padding:0 17px;border-radius:18px;background:var(--ink);color:#0b0b0c;font-weight:600;font-size:15px}
 .stage{grid-area:stage;position:relative;overflow:hidden;display:grid;place-items:center;touch-action:none}
 .cvbox{position:relative;line-height:0;will-change:transform}
 #cv,#ov,.cvbox .gl{position:absolute;inset:0;width:100%;height:100%}
@@ -70,16 +71,16 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 #vid{position:absolute;width:2px;height:2px;opacity:.01;left:0;top:0;pointer-events:none}
 .crudo #vid{inset:0;width:100%;height:100%;object-fit:contain;opacity:1}
 .crudo #cv,.crudo .cvbox .gl{opacity:0}
-#badge{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:var(--ink);color:#0b0b0c;font-size:14px;font-weight:600;padding:5px 14px;border-radius:15px;pointer-events:none}
+#badge,#fBadge{position:absolute;top:10px;left:50%;transform:translateX(-50%);background:var(--ink);color:#0b0b0c;font-size:14px;font-weight:600;padding:5px 14px;border-radius:15px;pointer-events:none}
 #unzoom{position:absolute;top:8px;right:10px;min-width:52px;height:40px;padding:0 12px;border-radius:20px;background:rgba(28,28,31,.92);font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
-#toast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100% - 28px);background:rgba(28,28,31,.95);border-radius:20px;padding:9px 16px;font-size:14px;line-height:1.35;pointer-events:none;transition:opacity .25s}
-#toast.off{opacity:0}
-#toast.warn{background:#4b1d14}
+#toast,#fToast{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100% - 28px);background:rgba(28,28,31,.95);border-radius:20px;padding:9px 16px;font-size:14px;line-height:1.35;pointer-events:none;transition:opacity .25s}
+#toast.off,#fToast.off{opacity:0}
+#toast.warn,#fToast.warn{background:#4b1d14}
 #chip{position:absolute;top:8px;left:50%;transform:translateX(-50%);white-space:nowrap;background:rgba(28,28,31,.95);font-size:13px;padding:6px 14px;border-radius:15px;pointer-events:none;font-variant-numeric:tabular-nums}
 </style>
 <main class="app">
   <header class="top">
-    <label class="btn" for="file" title="Abrir otro vídeo" aria-label="Abrir otro vídeo"><svg><use href="#i-open"/></svg></label>
+    <button class="btn" id="home" title="Volver al inicio" aria-label="Volver al inicio"><svg><use href="#i-back"/></svg></button>
     <h1>Editor corporal</h1>
     <button id="toExport">Guardar</button>
   </header>
@@ -89,6 +90,8 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;strok
     <div id="chip" hidden></div>
     <div id="badge" hidden>Original</div>
     <button id="unzoom" hidden aria-label="Volver al tamaño normal"></button>
+    <button id="toFull" title="Ver a pantalla completa" aria-label="Ver a pantalla completa"><svg><use href="#i-full"/></svg></button>
+    <button id="fullX" aria-label="Salir de pantalla completa"><svg><use href="#i-x"/></svg></button>
     <div id="toast" class="off" role="status"><span id="status"></span></div>
   </div>
 <style>
@@ -99,8 +102,8 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 .mid{display:flex;align-items:center;gap:0;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
 #play{width:44px;height:44px;display:grid;place-items:center;color:var(--ink)}
 #play svg{width:26px;height:26px;fill:currentColor;stroke:none}
-#cmp{display:flex;align-items:center;gap:6px;height:44px;padding:0 14px 0 11px;border-radius:22px;background:var(--raise);font-size:15px;font-weight:600;touch-action:none;-webkit-touch-callout:none}
-#cmp.held{background:var(--ink);color:#0b0b0c}
+#cmp,#fCmp{display:flex;align-items:center;gap:6px;height:44px;padding:0 14px 0 11px;border-radius:22px;background:var(--raise);font-size:15px;font-weight:600;touch-action:none;-webkit-touch-callout:none}
+#cmp.held,#fCmp.held{background:var(--ink);color:#0b0b0c}
 .film{grid-area:film;position:relative;height:42px;margin:0 calc(14px + var(--sr)) 10px calc(14px + var(--sl));border-radius:9px;background:var(--raise)}
 .film canvas{width:100%;height:100%;border-radius:9px;display:block;opacity:.75}
 .film i{position:absolute;pointer-events:none}
@@ -207,6 +210,7 @@ body:not(.start) .hero{display:none}
 .hero h2{font-size:34px;line-height:1.08;letter-spacing:-.025em;font-weight:700;margin:0 auto 10px;max-width:11em;text-wrap:balance}
 .hero p{margin:0 0 22px;text-wrap:balance;color:var(--mute)}
 .hero .big{pointer-events:auto;min-width:min(320px,100%)}
+.hero .big.alt{margin-top:10px;background:rgba(35,35,38,.86)}
 #heroMsg{min-height:20px;margin:14px 0 0;font-size:14px}
 dialog{border:0;background:var(--panel);color:var(--ink);width:min(430px,100%);max-width:100%;margin:auto auto 0;border-radius:26px 26px 0 0;padding:26px 24px calc(24px + var(--sb));text-align:center}
 @media (min-width:820px){dialog{margin:auto;border-radius:26px}}
@@ -218,7 +222,7 @@ dialog .big{width:100%;margin-top:10px}
 .bar i{display:block;height:100%;width:0;background:var(--acc)}
 </style>
 <div class="hero"><canvas id="hero" aria-hidden="true"></canvas>
-  <div><h2>Esculpe tu cuerpo en vídeo</h2><p>Todo se edita en tu dispositivo. El vídeo no se sube.</p><label class="btn big" for="file">Elegir vídeo</label><p id="heroMsg" role="status"></p></div>
+  <div><h2>Esculpe tu cuerpo</h2><p>Los vídeos se editan en tu móvil y no se suben.</p><label class="btn big" for="file">Elegir vídeo</label><label class="btn big alt" id="fotoBtn" for="foto">Foto con IA</label><p id="heroMsg" role="status"></p></div>
 </div>
 <style>
 #wait{position:fixed;inset:0;z-index:50;background:var(--bg);display:grid;align-content:center;justify-items:center;text-align:center;overflow:hidden;outline:0;padding:calc(var(--st) + 16px) 24px calc(84px + var(--sb));touch-action:none;animation:wIn .35s ease-out}
@@ -254,7 +258,63 @@ dialog .big{width:100%;margin-top:10px}
   <h2 id="wT" role="status"></h2><p id="wS"></p><p id="wTip"></p>
   <button id="wX">Cancelar</button>
 </div>
+<style>
+/* ---- vídeo a pantalla completa ---- */
+#toFull,#fullX{position:absolute;width:44px;height:44px;border-radius:22px;background:rgba(28,28,31,.86);display:grid;place-items:center;z-index:3}
+#toFull{right:10px;bottom:8px}#fullX{display:none;left:calc(12px + var(--sl));top:calc(10px + var(--st))}
+#unzoom{right:auto;left:10px}
+.full .top,.full .panel,.full .tabs,.full #toFull,.full #unzoom,.full #chip,.full .pair{display:none}
+.full #fullX{display:grid}
+.start #toFull{display:none}
+.full .app:not(#fotoApp){grid-template:minmax(0,1fr)/minmax(0,1fr);grid-template-areas:"stage"}
+.full .app:not(#fotoApp) .ctrl{position:fixed;z-index:4;left:0;right:0;bottom:0;padding:54px calc(16px + var(--sr)) calc(66px + var(--sb)) calc(8px + var(--sl));background:linear-gradient(transparent,rgba(0,0,0,.34) 40%,rgba(0,0,0,.78))}
+.full .film{position:fixed;z-index:5;left:0;right:0;bottom:calc(14px + var(--sb));margin:0 calc(16px + var(--sr)) 0 calc(16px + var(--sl))}
+.full .mid{color:var(--ink)}
+.full #badge{top:calc(18px + var(--st))}
+.app .ctrl,.app .film,#fullX{transition:opacity .25s}
+.full.quiet .app:not(#fotoApp) .ctrl,.full.quiet .film,.full.quiet #fullX{opacity:0;pointer-events:none}
+/* ---- foto con IA ---- */
+#fotoApp{position:fixed;inset:0;z-index:20;background:var(--bg);grid-template:auto minmax(0,1fr) auto auto/minmax(0,1fr);grid-template-areas:"top" "stage" "ctrl" "panel"}
+#fotoApp[hidden]{display:none}
+#fotoApp .panel{height:auto;max-height:46vh;padding-bottom:calc(14px + var(--sb))}
+#fotoApp section{gap:12px}
+#fotoApp .cvbox canvas{position:absolute;inset:0;width:100%;height:100%;-webkit-touch-callout:none}
+#fSave:disabled,#fCmp:disabled{opacity:.35}
+#fotoApp .strip{padding-top:2px}
+#fotoApp .pill.on{background:var(--ink)}
+#fGo{width:100%}#fGo:disabled{opacity:.35}
+#fotoApp .chk{font-size:14px;line-height:1.35;min-height:44px}
+.foot{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.foot button{min-height:44px;padding:0 2px;font-size:14px;font-weight:600;color:var(--ink);white-space:nowrap}
+.panel .foot p{font-size:13px;line-height:1.35;flex:1;min-width:0}
+#kDlg{text-align:left}#kDlg h2{text-align:center}
+#kDlg ol{margin:14px 0 16px;padding-left:22px;font-size:15px;line-height:1.45;color:var(--mute)}#kDlg li{margin-bottom:7px}#kDlg a{color:var(--ink)}
+#kDlg input{width:100%;height:50px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:16px;padding:0 14px}
+#kDlg p{font-size:13px;margin:10px 0 4px}#kMsg{color:#ff9c85!important;font-size:15px!important;text-align:center}
+@media (min-width:820px),(orientation:landscape) and (max-height:520px){#fotoApp{grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) clamp(300px,34vw,400px);grid-template-areas:"top top" "stage panel" "ctrl panel"}#fotoApp .panel{max-height:none}}
+</style>
+<main class="app" id="fotoApp" hidden>
+  <header class="top"><button class="btn" id="fBack" title="Volver al inicio" aria-label="Volver al inicio"><svg><use href="#i-back"/></svg></button><h1>Foto con IA</h1><button id="fSave" disabled>Guardar</button></header>
+  <div class="stage" id="fStage"><div class="cvbox" id="fBox"><canvas id="fCv" aria-label="Tu foto"></canvas></div><div id="fBadge" hidden>Original</div><div id="fToast" class="off" role="status"><span></span></div></div>
+  <div class="ctrl"><div class="pair"><button id="fUndo" disabled aria-label="Versión anterior"><svg><use href="#i-undo"/></svg></button><button id="fRedo" disabled aria-label="Versión siguiente"><svg><use href="#i-redo"/></svg></button></div><div class="mid"><span id="fInfo">Original</span></div><button id="fCmp" disabled title="Mantén pulsado para ver el original"><svg><use href="#i-cmp"/></svg>Original</button></div>
+  <div class="panel"><section>
+    <div class="strip" id="fZones" role="group" aria-label="Zonas"></div>
+    <div class="seg" id="fLevel" role="group" aria-label="Intensidad"></div>
+    <label class="chk">Soy yo, mayor de edad, o un adulto que me ha dado permiso<input type="checkbox" id="fOk"></label>
+    <button id="fGo" class="big" disabled>Crear con IA</button>
+    <div class="foot"><p>Al crear, la foto se envía a OpenAI. Cada versión gasta saldo de tu cuenta.</p><button id="fKey">Clave</button></div>
+  </section></div>
+</main>
 <input type="file" id="file" class="file" accept="video/*">
+<input type="file" id="foto" class="file" accept="image/*">
+<dialog id="kDlg" aria-labelledby="kT">
+  <h2 id="kT">Conecta tu cuenta de OpenAI</h2><p id="kMsg" role="alert" hidden></p>
+  <ol><li>Entra en <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com</a> y añade saldo a tu cuenta.</li><li>Pon un límite de gasto bajo, por si acaso.</li><li>Crea una clave y pégala aquí.</li></ol>
+  <input id="kIn" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-…" aria-label="Clave de OpenAI">
+  <p>Se guarda solo en este móvil y solo se envía a OpenAI. No se la pases a nadie.</p>
+  <button id="kSave" class="big">Guardar clave</button><button id="kDel" class="big alt" hidden>Borrar la clave de este móvil</button><button id="kNo" class="big alt">Ahora no</button>
+</dialog>
+<dialog id="ask" aria-labelledby="askT"><h2 id="askT"></h2><p id="askP"></p><button id="askNo" class="big">Seguir editando</button><button id="askYes" class="big alt"></button></dialog>
 <dialog id="exp" aria-labelledby="expT">
   <h2 id="expT"></h2><p id="expStatus" role="status"></p>
   <div class="bar" id="expBar" hidden><i></i></div>
@@ -262,10 +322,12 @@ dialog .big{width:100%;margin-top:10px}
   <button id="export" class="big">Crear vídeo</button>
   <button id="expClose" class="big alt">Seguir editando</button>
 </dialog>
-<script src="engine.js?v=10"></script>
-<script src="hero.js?v=10"></script>
-<script src="wait.js?v=10"></script>
-<script src="body.js?v=10"></script>
-<script src="app.js?v=10"></script>
+<script src="engine.js?v=11"></script>
+<script src="hero.js?v=11"></script>
+<script src="wait.js?v=11"></script>
+<script src="foto.js?v=11"></script>
+<script src="body.js?v=11"></script>
+<script src="app.js?v=11"></script>
+<script src="foto-ui.js?v=11"></script>
 </body>
 </html>

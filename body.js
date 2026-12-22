@@ -335,6 +335,9 @@ async function pump(){
 const pending=()=>!!T&&T.done&&jobs.some(j=>!E.has(sig(j)));
 const lc=document.createElement('canvas');
 async function look(src,W,H,t){await load();const z=Math.min(1,960/Math.max(W,H));lc.width=Math.round(W*z);lc.height=Math.round(H*z);lc.getContext('2d').drawImage(src,0,0,lc.width,lc.height);const k=await detect(lc,W,H,live&&live.k);const M=good(k)?await shape(lc,W,H,k,false):null;if(good(k)){live={t,k,M,p:live&&live.t<t?{t:live.t,k:live.k}:null};ver++;}else if(live){live=null;ver++;}return !!live;}
-return {load,analyse,job:j=>j,get ready(){return !!model;},look,frame,where,nearest,arms,bones,mask,fwd,inv,polish,pending,covers,seg,kps,
+/* foto fija */
+async function still(src,W,H,prog){await load(prog||(()=>{}));const k=await choose(src,W,H),ok=!!good(k);return {k,ok,M:ok?await shape(src,W,H,k,false):null};}
+const outline_=(src,W,H,k)=>shape(src,W,H,k,false);
+return {still,outline:outline_,load,analyse,job:j=>j,get ready(){return !!model;},look,frame,where,nearest,arms,bones,mask,fwd,inv,polish,pending,covers,seg,kps,
   get done(){return !!T&&T.done;},get frac(){return T?T.frac:0;},get version(){return ver;},get found(){return !!T&&T.k.some(good);},get T(){return T;},stop(){run++;T=null;live=null;ver++;jobs=[];E.clear();pyr.clear();}};
 })();

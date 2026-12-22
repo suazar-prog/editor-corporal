@@ -7,7 +7,7 @@ const TIPS=['Todo lo que edites seguirá al cuerpo en cada pose.','Mantén pulsa
 const mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
 // bloquea los controles, pero no el visor: algunos navegadores dejan de dibujar lo que está inerte
 const block=v=>document.querySelectorAll('.app>*:not(.stage)').forEach(e=>{e.inert=v;});
-let pt=0,bl=null,open=false,goal=0,cap=0,p=0,last=0,raf=0,tipT=0,tip=0,phase='',t0=0,rate=0,rt=0,rf=0,eta=-1,etaT=0,cam=null,lens,lx,D=0,mc=null,ec=null,pc=null,lock=null,shownP=-1,onCancel=null,ending=0;
+let tips=[],creep=.05,pt=0,bl=null,open=false,goal=0,cap=0,p=0,last=0,raf=0,tipT=0,tip=0,phase='',t0=0,rate=0,rt=0,rf=0,eta=-1,etaT=0,cam=null,lens,lx,D=0,mc=null,ec=null,pc=null,lock=null,shownP=-1,onCancel=null,ending=0;
 const SPAN={open:[0,.07],load:[.07,.17],run:[.17,1]};
 function size(){const r=lens.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);D=Math.max(64,Math.min(640,Math.round(r.width*d)));lens.width=lens.height=D;pc=mk(D,D);const t=$('ticks'),q=t.getBoundingClientRect();t.width=t.height=Math.round(q.width*d);shownP=-1;}
 function ticks(v){
@@ -50,20 +50,23 @@ function left(s){return s<3?'Ya casi está':s<60?'Quedan unos '+(s<12?Math.ceil(
 function tick(n){
   raf=0;if(!open)return;const dt=Math.min(.1,(n-last)/1000);last=n;
   // si una fase no sabe medir su avance, el número avanza despacio sin pasarse de su tramo
-  goal=Math.max(goal,Math.min(cap,goal+(cap-goal)*dt*.05));p+=(goal-p)*(1-Math.exp(-dt*(ending?14:5)));if(ending&&goal-p<.004)p=goal;
+  goal=Math.max(goal,Math.min(cap,goal+(cap-goal)*dt*creep));p+=(goal-p)*(1-Math.exp(-dt*(ending?14:5)));if(ending&&goal-p<.004)p=goal;
   if(Math.abs(p-shownP)>.0008||shownP<0){ticks(p);shownP=p;txt('wP',String(Math.min(ending?100:99,Math.round(p*100))));$('wait').setAttribute('aria-valuenow',Math.round(p*100));}
-  if(n-tipT>5200){tipT=n;const e=$('wTip');e.classList.add('off');setTimeout(()=>{tip=(tip+1)%TIPS.length;e.textContent=TIPS[tip];e.classList.remove('off');},420);}
+  if(n-tipT>5200){tipT=n;const e=$('wTip');e.classList.add('off');setTimeout(()=>{tip=(tip+1)%tips.length;e.textContent=tips[tip];e.classList.remove('off');},420);}
   raf=requestAnimationFrame(tick);
 }
 return {
   get open(){return open;},
-  start(cancel){
-    onCancel=cancel;open=true;ending=0;p=goal=0;cap=SPAN.open[1]*.9;cam=null;rate=0;rt=0;eta=-1;phase='';const w=$('wait');w.hidden=false;w.classList.remove('out');block(true);document.querySelector('.hero').inert=true;
-    lens=$('lens');lx=lens.getContext('2d');size();$('aura').getContext('2d').clearRect(0,0,16,16);tip=Math.floor(Math.random()*TIPS.length);txt('wTip',TIPS[tip]);setPhase('open','Abriendo tu vídeo','');
+  start(cancel,list){
+    onCancel=cancel;tips=list||TIPS;creep=.05;open=true;ending=0;p=goal=0;cap=SPAN.open[1]*.9;cam=null;rate=0;rt=0;eta=-1;phase='';const w=$('wait');w.hidden=false;w.classList.remove('out');block(true);document.querySelector('.hero').inert=true;
+    lens=$('lens');lx=lens.getContext('2d');size();$('aura').getContext('2d').clearRect(0,0,16,16);tip=Math.floor(Math.random()*tips.length);txt('wTip',tips[tip]);setPhase('open','Abriendo tu vídeo','');
     w.focus({preventScroll:true});last=tipT=performance.now();if(!raf)raf=requestAnimationFrame(tick);
     try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(l=>{if(open)lock=l;else l.release();}).catch(()=>{});}catch(e){}
   },
   opening(f,src){if(!open)return;goal=Math.max(goal,SPAN.open[1]*f);if(src)paint(src,src.width,src.height);},
+  /* fase libre: título, subtítulo, avance alcanzado, tope al que puede acercarse sola y a qué ritmo */
+  step(t,s,g,c,k){if(!open||ending)return;if(t)setPhase(t,t,s);else if(s!=null)txt('wS',s);if(g!=null){goal=Math.max(goal,g);cap=Math.max(goal,c==null?g:c);creep=k||.05;}},
+  view(c,W,H,k,M){if(open)paint(c,W,H,k,M);},
   loading(f){ // 0..1 mientras se descarga; 1 = arrancando
     if(!open)return;const[a,b]=SPAN.load;cap=b*.97;goal=Math.max(goal,a+(b-a)*.8*f);
     if(f>0&&f<1&&(phase==='down'||performance.now()-t0>600))setPhase('down','Descargando el detector',Math.round(f*12)+' de 12 MB, solo la primera vez');else if(phase!=='down'||f>=1)setPhase('load','Preparando el detector','Un momento');
@@ -74,8 +77,8 @@ return {
     const el=(n-rt)/1000;if(el>1.6&&f>rf){const r=(f-rf)/el,x=(1-f)/r;eta=eta<0?x:eta+(x-eta)*.35;if(n-etaT>900){etaT=n;txt('wS',left(eta));}}
     if(n-pt>50){pt=n;paint(s.c,s.W,s.H,s.k,s.M);} // como mucho 20 veces por segundo, para no frenar el reconocimiento
   },
-  done(ok){
-    if(!open||ending)return Promise.resolve();ending=1;goal=cap=1;if(ok){setPhase('fin','Cuerpo reconocido','');}
+  done(ok,text){
+    if(!open||ending)return Promise.resolve();ending=1;goal=cap=1;if(ok){setPhase('fin',text||'Cuerpo reconocido','');}
     return new Promise(r=>setTimeout(()=>{if(!open)return r();$('wait').classList.add('out');setTimeout(()=>{this.close();r();},480);},ok?760:0));
   },
   close(){open=false;if(raf)cancelAnimationFrame(raf);raf=0;$('wait').hidden=true;block(false);document.querySelector('.hero').inert=false;if(lock){lock.release().catch(()=>{});lock=null;}},
