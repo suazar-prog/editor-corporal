@@ -10,6 +10,7 @@ const clone=o=>JSON.parse(JSON.stringify(o));
 
 /* ---------- Estado (todo lo que se puede deshacer) ---------- */
 const AUTO0={waist:0,chest:0,shL:0,shR:0,arL:0,arR:0,waistY:0};
+const VER=15;
 const fresh=()=>({items:[],auto:{...AUTO0},link:true,soft:50,tol:50,light:0,gloss:55,skinOnly:true,recog:3,body:[],bg:[],strokes:[],tiles:{}});
 let S=fresh();
 const brush={mode:'s',size:16,power:26};
@@ -186,6 +187,7 @@ function editItem(P,it){
     const c=clone(z);c.id=nextId++;c.kf.forEach(k=>{k.cx+=W*.06;k.cy+=H*.03;});S.items.push(c);selId=c.id;commit();refresh();},'','dup'),
     btn('Borrar',()=>{S.items=S.items.filter(q=>q.id!==selId);selId=-1;commit();refresh();},'','del'));
   P.append(A);
+  if(kind==='warp')P.append(toggle('Dejar quieto el fondo',()=>!!(sel()||it).hold,v=>{hold(sel()||it,v);commit();refresh();}));
 }
 /* lo que ya está aplicado: tocar para volver a editarlo */
 function applied(kind){const s=el('div','strip');S.items.filter(i=>i.kind===kind).forEach(it=>s.append(btn(nameOf(it),()=>pick(it.id),'pill done','check')));return [el('h3','','Aplicado: toca para retocar'),s];}
@@ -203,7 +205,7 @@ const BUILD={
     return;
   }
   const n=S.items.some(i=>i.kind==='warp');
-  P.append(el('h2','ttl','Forma'),el('p','','Dibuja una zona sobre tu cuerpo y ensánchala, afínala o alárgala.'),
+  P.append(el('h2','ttl','Forma'),el('p','','Dibuja una zona y ensánchala, afínala o alárgala.'),
     el('div','row',btn('Nueva zona',newZone,'pill'+(tool==='new'?' on':' go'),'plus'),btn('Cuerpo entero',()=>{bodyView=true;beginEdit();const F=Body.frame(curT());if(F&&S.recog===3){let n=0;for(const v of [.3,.45,.6]){const g=Body.fwd(F,'T',{u:0,v,r:.1,q:.1,a:0},0);if(skinHere({x:g.cx,y:g.cy}))n++;}if(n<2)dress();}refresh();},'pill','body')));
   if(n)P.append(...applied('warp'));
  },
@@ -228,7 +230,7 @@ const BUILD={
  body(P){
   const g=el('div','seg');[[3,'Piel'],[4,'Silueta'],[1,'Colores'],[0,'Nada']].forEach(([k,t])=>g.append(btn(t,()=>{S.recog=k;setTool('none');commit();refresh();},S.recog===k?'on':'')));
   P.append(el('h2','ttl','Qué es cuerpo y qué es fondo'),g,
-    el('p','',{0:'Al cambiar la forma se mueve todo lo que cae dentro, fondo incluido.',4:'Cambia todo tu cuerpo, ropa incluida. El fondo, las máquinas y la gente de alrededor se quedan quietos.',1:'Marca tú qué es cuerpo y qué es fondo. Úsalo si las otras opciones fallan. Sin marcas funciona como Piel.',3:'Solo cambia tu piel. La ropa y todo lo demás se quedan quietos.'}[S.recog]));
+    el('p','',{0:'Todo cuenta como cuerpo: el fondo también se mueve.',4:'Cambia todo tu cuerpo, ropa incluida. El fondo, las máquinas y la gente de alrededor se quedan quietos.',1:'Marca tú qué es cuerpo y qué es fondo. Úsalo si las otras opciones fallan. Sin marcas funciona como Piel.',3:'Solo cambia tu piel. La ropa y todo lo demás se quedan quietos.'}[S.recog]+' Vale para «Cuerpo entero» y para las zonas con «Dejar quieto el fondo».'));
   if(S.recog===1){
     const sw=(arr,k,t)=>{const r=el('div','sw',btn(t,()=>{if(!need())return;setTool(tool===k?'none':k);refresh();if(tool===k)say(k==='body'?'Toca varios puntos de piel o ropa.':'Toca varios puntos del fondo, cerca del cuerpo.');},'pill'+(tool===k?' on':''),'plus'));
       arr.forEach((c,i)=>{const b=btn('',()=>{arr.splice(i,1);commit();refresh();},'c');b.style.background='rgb('+c.map(v=>Math.round(v*255)).join(',')+')';b.setAttribute('aria-label','Quitar esta muestra de '+t.toLowerCase());r.append(b);});return r;};
@@ -383,7 +385,7 @@ function repair(last){
 }
 /* resumen técnico para poder diagnosticar un móvil que no tengo delante */
 let faults=[],told=false;
-const code=k=>[k,Engine.lost()?'L':'ok',Engine.levels,Engine.report||'0',faults.join(',')||'0',video.videoWidth+'x'+video.videoHeight,video.readyState,((navigator.userAgent.match(/OS (\d+_\d+)/)||[])[1]||'?').replace('_','.')].join(' / ');
+const code=k=>[k+VER,Engine.lost()?'L':'ok',Engine.levels,Engine.report||'0',faults.join(',')||'0',video.videoWidth+'x'+video.videoHeight,video.readyState,((navigator.userAgent.match(/OS (\d+_\d+)/)||[])[1]||'?').replace('_','.')].join(' / ');
 let tested=null;
 /* prueba los programas gráficos una vez por lienzo, con la pantalla de carga delante */
 async function trial(){if(tested===gcv)return;try{await Engine.check();tested=gcv;}catch(e){console.warn(e);}}
@@ -400,20 +402,24 @@ function guard(c){
 /* con la primera forma aplicada, comprueba en este móvil que de verdad se mueve la parte del cuerpo; si no, Engine cambia de camino */
 let proven=0,proveT=0,proveK='';
 function prove(D){
-  const k=D.recog+':'+!!D.mask+':'+D.shade,n=performance.now();if(k!==proveK){proveK=k;proven=0;}if(proven>1||exporting||Wait.open||n-proveT<450)return;proveT=n;
-  let q=null;try{q=Engine.verify(D);}catch(e){console.warn(e);}if(q===null)return Engine.draw(D);if(q){proven=0;Engine.draw(D);console.warn('forma: reserva',q);compat();}else proven++;
+  const k=D.recog+':'+!!D.mask+':'+D.shade+':'+D.warps.map(z=>+!!z.free).join(''),n=performance.now();if(k!==proveK){proveK=k;proven=0;}if(proven>1||exporting||Wait.open||n-proveT<450)return;proveT=n;
+  let q=null;try{q=Engine.verify(D);}catch(e){console.warn(e);}if(q===null)return Engine.draw(D);if(q){proven=0;Engine.draw(D);console.warn('forma: reserva',q);if(/^x/.test(q)){proven=9;say('No consigo mover esta zona en tu móvil. Mándame una captura de este mensaje: '+code('Z'),true,true);}else compat();}else proven++;
 }
 function compat(){if(told||!Engine.report)return false;told=true;say('Uso el modo compatible con tu móvil. Si algo se ve raro, mándame una captura de esto: '+code('C'),false,true);setTimeout(()=>say(''),20000);return true;}
 /* parte de una zona que cae sobre el cuerpo con cada tipo de fondo */
 const cover=(g,rc)=>{const t=curT();try{return Engine.cover({recog:rc,mask:Body.mask(t),bones:Body.bones(t),body:S.body,bg:S.bg,ref:skinRef,tol:S.tol/100},via==='gl'?video:flat,g);}catch(e){return 1;}};
-/* una zona recién dibujada nunca se queda sin efecto: si donde está no hay cuerpo reconocido, cambia lo que cuenta como fondo */
-function useful(it,d){
-  if(!S.recog)return false;const g=geom(it,curT()),c=cover(g,S.recog);
-  if(S.recog===3&&(c<.25||!skinHere(d))){const q=cover(g,4);if(q>c+.1||q>.3){dress();if(q>.96)say('Aquí llevas ropa: ahora cambia también la tela. Agranda la zona hasta que coja el borde del cuerpo y se notará más.');return true;}}
-  if(c>.96){say('La zona está toda dentro del cuerpo. Agrándala hasta que coja el borde: así se nota al ensanchar.');return true;}
-  if(c>=.06)return false;
-  if(S.recog===1){say('Con tus muestras de color, aquí no hay cuerpo. Añade muestras o pon Fondo en «Nada».',true);return true;}
-  S.recog=0;commit();say('Aquí no reconozco tu cuerpo: he puesto Fondo en «Nada» para que la zona se mueva entera.');return true;
+/* «Dejar quieto el fondo» necesita reconocer el cuerpo en esa zona. Si no puede, lo quita y lo dice, para que la zona nunca se quede sin efecto */
+function hold(it,on){
+  it.hold=on;if(!on){say('La zona mueve todo lo que cae dentro.');return;}
+  if(!S.recog)S.recog=3;const g=geom(it,curT()),c=cover(g,S.recog);
+  if(S.recog===3&&(c<.25||!skinHere({x:g.cx,y:g.cy}))){const q=cover(g,4);if(q>c+.1||q>.3){S.recog=4;return say('Hecho. Aquí llevas ropa, así que también cambia la tela.');}}
+  if(c<.06){it.hold=false;return say(S.recog===1?'Con tus muestras de color, aquí no hay cuerpo. La zona sigue moviéndolo todo.':'Aquí no reconozco tu cuerpo: la zona sigue moviéndolo todo.',true);}
+  say(c>.96?'Hecho. Agranda la zona hasta que coja el borde del cuerpo: así se nota más.':'Hecho: solo cambia tu cuerpo.');
+}
+/* fuerza de una zona: entera en el momento en que la dibujaste, aunque ahí el esqueleto se vea mal; en el resto baja si esa parte deja de verse */
+function power(it,g,t){
+  const k=it.kf.reduce((a,b)=>Math.abs(b.t-t)<Math.abs(a.t-t)?b:a);if(Math.abs(k.t-t)<.02)return 1;if(g.o>=.99)return g.o;
+  const z=geom(it,k.t).o;return z<.1?(g.lost?0:1):clamp(g.o/z,0,1);
 }
 function render(){
   const t=curT(),off=comparing&&!exporting;
@@ -423,13 +429,14 @@ function render(){
   if(!off){
     for(const it of S.items){
       const g=geom(it,t);
-      if(it.kind==='warp'){if(g.o<.05)continue;const f=a=>1+a*.008*g.o;warps.push({...geo(g),tor:it.part==='T',sx:clamp(f(it.aW)*f(it.aG),.3,2.6),sy:clamp(f(it.aH)*f(it.aG),.3,2.6)});}
+      if(it.kind==='warp'){const o=power(it,g,t);if(o<.05)continue;const f=a=>1+a*.008*o;warps.push({...geo(g),free:!it.hold,tor:!!it.hold&&it.part==='T',sx:clamp(f(it.aW)*f(it.aG),.3,2.6),sy:clamp(f(it.aH)*f(it.aG),.3,2.6)});}
       else if(g.o>.01)muscles.push({...geo(g),o:g.o,tor:it.part==='T',tile:it.tpl,k:it.k/100*1.7,turn:clamp(it.turn/100*.45+(g.turn||0),-.48,.48),flip:it.flip,soft:it.soft/100,detail:it.detail/100*1.5});
     }
     for(const i in S.tiles){const g=tileGeom(+i,t);if(g.o>.01&&(S.strokes.some(s=>s.k===+i)||drag&&drag.type==='paint'))paint.push({...geo(g),o:g.o,turn:g.turn||0,tor:i<2,tile:+i});}
   }
-  const D={src:via==='gl'?video:flat,warps,muscles,paint,mask:warps.length||muscles.length||paint.length||showMask?Body.mask(t):null,caps:muscles.length||paint.length||warps.length?Body.arms(t):[],shade:muscles.length>0||paint.length>0,body:S.body,bg:S.bg,light:S.light*Math.PI/180,gloss:S.gloss/55,ref:skinRef,
-    bones:warps.length||showMask?Body.bones(t):[],inner:.8-.45*S.soft/100,recog:S.recog,tol:S.tol/100,skinOnly:S.skinOnly,debug:showMask&&!full&&S.recog>0&&!exporting&&!off};
+  const held=warps.some(z=>!z.free);
+  const D={src:via==='gl'?video:flat,warps,muscles,paint,mask:held||muscles.length||paint.length||showMask?Body.mask(t):null,caps:muscles.length||paint.length||held?Body.arms(t):[],shade:muscles.length>0||paint.length>0,body:S.body,bg:S.bg,light:S.light*Math.PI/180,gloss:S.gloss/55,ref:skinRef,
+    bones:held||showMask?Body.bones(t):[],inner:.8-.45*S.soft/100,recog:S.recog,tol:S.tol/100,skinOnly:S.skinOnly,debug:showMask&&!full&&S.recog>0&&!exporting&&!off};
   Engine.draw(D);if(warps.length)prove(D);
   watch();
   overlay(t);
@@ -533,7 +540,7 @@ function up(e){
   if(d.type==='new'){
     const p=xy(e);let r=Math.hypot(p.x-d.x,p.y-d.y);if(r<10*hsize())r=Math.min(W,H)*.1;newPrev=null;
     const it={id:nextId++,kind:'warp',aW:30,aH:0,aG:0,part:null,see:'a',kf:[{t:curT(),cx:d.x,cy:d.y,rx:r,ry:r,ang:0}]};
-    beginEdit();S.items.push(it);selId=it.id;setTool('none');commit();resolve();refresh();if(useful(it,d))refresh();else say('Ajusta la zona y pulsa «Listo».');
+    beginEdit();S.items.push(it);selId=it.id;setTool('none');commit();resolve();refresh();say(cover(geom(it,curT()),S.recog||3)>.96?'Mueve el control de abajo. Se nota más si la zona coge el borde del cuerpo.':'Mueve el control de abajo y pulsa «Listo».');
   }else if(d.type==='paint'){S.strokes.push(d.s);strokeOn(tCtx(d.s.k),d.s);dirty.add(d.s.k);commit();refresh();}
   else{commit();refresh();}
 }
@@ -547,8 +554,14 @@ function seekTo(t){return new Promise(res=>{
 /* vuelve a la portada: carga cancelada o vídeo que no se puede abrir */
 function leave(){
   Wait.close();Body.stop();filmRun++;ready=false;bodyState='load';$('chip').hidden=true;$('cvbox').hidden=true;$('heroMsg').textContent='';
-  if(video.src){URL.revokeObjectURL(video.src);video.pause();video.removeAttribute('src');video.load();}document.body.classList.add('start');Hero.go();
+  if(video.src){URL.revokeObjectURL(video.src);video.pause();video.removeAttribute('src');video.load();}document.body.classList.add('start');Hero.go();renew();
 }
+/* la app instalada puede quedarse abierta días con una versión antigua: en la portada, si hay otra más nueva, se recarga sola */
+async function renew(){
+  const idle=()=>!window.claude&&!document.hidden&&document.body.classList.contains('start')&&$('fotoApp').hidden&&$('resume').hidden&&!Wait.open;if(!idle()||location.protocol!=='https:'&&location.hostname!=='127.0.0.1')return;
+  try{const v=+((await(await fetch('index.html',{cache:'no-store'})).text()).match(/app\.js\?v=(\d+)/)||[])[1];if(v>VER&&idle()&&sessionStorage.renew!==String(v)){sessionStorage.renew=v;location.reload();}}catch(e){}
+}
+document.addEventListener('visibilitychange',renew);$('ver').textContent='Versión '+VER;
 $('wX').onclick=()=>Wait.cancel();addEventListener('resize',()=>Wait.resize());
 $('file').addEventListener('change',e=>{
   const f=e.target.files[0];if(!f)return;if(exporting)return;
@@ -717,5 +730,5 @@ Hero.start($('hero'),c=>{ // sin WebGL: el torso de siempre, dibujado en 2D
 guard(cv);
 try{Engine.init(cv);setTab('muscle');requestAnimationFrame(loop);}catch(e){say('Error de gráficos: '+e.message,true);}
 if('serviceWorker' in navigator&&!window.claude&&(location.protocol==='https:'||location.hostname==='127.0.0.1'))navigator.serviceWorker.register('sw.js').catch(()=>{});
-window.__app={state:()=>S,size:()=>[W,H],view:V,render,geom,tileGeom,get body(){return bodyState;}};
+window.__app={VER,state:()=>S,size:()=>[W,H],view:V,render,geom,tileGeom,get body(){return bodyState;}};
 })();

@@ -332,6 +332,19 @@ float shadeGate(vec3 c,vec2 p){
   }
 `:'')+`  gl_FragColor=vec4(col,1.0);
 }`;
+// zonas libres: mueve todo lo que cae dentro, como en la primera versión. No mira el cuerpo, ni la silueta, ni el color
+const FW=`precision highp float;varying vec2 vUv;uniform sampler2D uTex;uniform vec2 uRes;uniform vec4 uA[${NW}],uB[${NW}];uniform float uInner;
+void main(){
+  vec2 p=vUv*uRes,s=p;
+  for(int k=0;k<${NW};k++){
+    if(uB[k].w>0.5){
+      float ca=cos(uB[k].x),sa=sin(uB[k].x);vec2 d=p-uA[k].xy,q=vec2(ca*d.x+sa*d.y,-sa*d.x+ca*d.y);
+      q=q/mix(vec2(1.0),uB[k].yz,1.0-smoothstep(uInner,1.0,length(q/uA[k].zw)));
+      s+=uA[k].xy+vec2(ca*q.x-sa*q.y,sa*q.x+ca*q.y)-p;
+    }
+  }
+  gl_FragColor=vec4(texture2D(uTex,s/uRes).rgb,1.0);
+}`;
 // red de seguridad: el programa de la primera versión con seguimiento, que se sabe que funciona en iPhone
 const FL=`precision highp float;
 varying vec2 vUv;
@@ -465,7 +478,7 @@ void main(){
   }
   gl_FragColor=vec4(col,1.0);
 }`;
-let gl,P={},lvl=[0,0,0,0],good={k:1,m:1,cpu:0},report='',errs=[],mw_=0,mh_=0,bprog,kprog,UB={},UK={},sid=[0,0],T={},fb,qw=0,qh=0,kw=0,kh=0,W=0,H=0;
+let gl,P={},lvl=[0,0,0,0],good={k:1,m:1,cpu:0,w:1,two:1},big=[0,0],report='',errs=[],mw_=0,mh_=0,bprog,kprog,UB={},UK={},sid=[0,0],T={},fb,qw=0,qh=0,kw=0,kh=0,W=0,H=0;
 function compile(vs,fs){
   const mk=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);
     if(!gl.getShaderParameter(o,gl.COMPILE_STATUS)&&!gl.isContextLost())throw new Error(gl.getShaderInfoLog(o));return o;};
@@ -487,7 +500,7 @@ function init(canvas,again){
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
-  T={c:tex(),m:tex(),z:tex(),t:tex(),k:tex(),s0:tex(),s1:tex(),v:tex(),a:tex(),p:tex(),q0:tex(),b1:tex(),b2:tex()};fb=gl.createFramebuffer();
+  T={c:tex(),m:tex(),z:tex(),t:tex(),k:tex(),s0:tex(),s1:tex(),v:tex(),a:tex(),p:tex(),q0:tex(),b1:tex(),b2:tex(),w:tex(),mw:tex(),kw:tex()};big=[0,0];fb=gl.createFramebuffer();
   gl.bindTexture(gl.TEXTURE_2D,T.a);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,TS*4,TS*4,0,gl.RGBA,gl.UNSIGNED_BYTE,atlas||buildAtlas());
   gl.bindTexture(gl.TEXTURE_2D,T.p);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,PT*3,PT*3,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
@@ -523,7 +536,7 @@ const UNIT={uTex:0,uAtlas:1,uPaint:2,uB1:3,uB2:4,uK:5,uM:6};
 /* cada programa se prepara la primera vez que hace falta */
 function program(k){
   if(P[k])return P[k];
-  const o=compile(k==='m'?VF:VS,k==='m'?FM:k==='old'?FL:FS(k)),U={},n=gl.getProgramParameter(o,gl.ACTIVE_UNIFORMS)||0;
+  const o=compile(k==='m'||k==='W'?VF:VS,k==='m'?FM:k==='w'||k==='W'?FW:k==='old'?FL:FS(k)),U={},n=gl.getProgramParameter(o,gl.ACTIVE_UNIFORMS)||0;
   for(let i=0;i<n;i++){const a=gl.getActiveUniform(o,i).name.replace('[0]','');U[a]=gl.getUniformLocation(o,a);}
   gl.useProgram(o);for(const u in UNIT)if(U[u])gl.uniform1i(U[u],UNIT[u]);
   return P[k]={o,U};
@@ -532,7 +545,7 @@ function bind(l){l.forEach((t,i)=>{if(t){gl.activeTexture(gl.TEXTURE0+i);gl.bind
 function uniforms(U,s,all2){
   const f1=(n,v)=>{if(U[n])gl.uniform1f(U[n],v);},f4=(n,v)=>{if(U[n])gl.uniform4fv(U[n],v);},A=new Float32Array(NW*4).fill(1),B=new Float32Array(NW*4),MA=new Float32Array(NM*4).fill(1),MB=new Float32Array(NM*4),MC=new Float32Array(NM*4);
   for(let i=0;i<NW;i++)B[i*4+1]=B[i*4+2]=1;
-  s.warps.slice(0,NW).forEach((z,i)=>{A.set([z.cx,z.cy,mx(z.rx,1),mx(z.ry,1)],i*4);B.set([z.ang,z.sx,z.sy,z.tor||all2?2:1],i*4);});
+  s.warps.slice(0,NW).forEach((z,i)=>{A.set([z.cx,z.cy,mx(z.rx,1),mx(z.ry,1)],i*4);B.set([z.ang,z.sx,z.sy,all2?(z.free?1:2):z.tor?2:1],i*4);});
   s.muscles.slice(0,NM).forEach((z,i)=>{MA.set([z.cx,z.cy,mx(z.rx,1),mx(z.ry,1)],i*4);MB.set([z.ang,z.tile+(z.tor?16:0),z.k,z.turn],i*4);MC.set([z.flip,z.soft,z.detail,z.o],i*4);});
   const bo=new Float32Array(18),bg=new Float32Array(18);s.body.forEach((c,i)=>bo.set(c,i*3));s.bg.forEach((c,i)=>bg.set(c,i*3));
   const PA=new Float32Array(NP*4).fill(1),PB=new Float32Array(NP*4),CA=new Float32Array(NC*4),CR=new Float32Array(NC),BA=new Float32Array(NB*4),BR=new Float32Array(NB);
@@ -586,9 +599,18 @@ function maskPass(s,src){
 const maskTex=s=>good.cpu&&s.recog>=.5&&s.src?T.c:T.m;
 /* lee filas de la máscara o del resultado: [valor en 0..1 por columna] */
 function rows(t,w,h,ys,ch){const q=new Uint8Array(w*4),out=[];gl.bindFramebuffer(gl.FRAMEBUFFER,t?fb:null);if(t)gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);for(const y of ys){gl.readPixels(0,Math.max(0,Math.min(h-1,Math.round(t?y*h:(1-y)*h))),w,1,gl.RGBA,gl.UNSIGNED_BYTE,q);out.push(q.slice());}gl.bindFramebuffer(gl.FRAMEBUFFER,null);return out;}
+/* zona libre: con ella y sin ella el vídeo tiene que ser distinto. Si no lo es, prueba los otros caminos; si ninguno mueve nada y ahí hay dibujo, lo dice */
+function verifyFree(s,f){
+  const ys=[-.45,-.15,.15,.45].map(v=>(f.cy+v*f.ry)/H).filter(v=>v>.01&&v<.99);if(!ys.length)return null;const x0=mx(0,Math.floor(f.cx-f.rx)),x1=mn(W-1,Math.ceil(f.cx+f.rx)),R={...s,warps:s.warps.filter(z=>z!==f)};let tex=0;
+  const moved=()=>{draw(R);const a=rows(null,W,H,ys);draw(s);const b=rows(null,W,H,ys);let c=0;tex=0;a.forEach((q,j)=>{for(let x=x0;x<=x1;x++){const i=x*4;if(Math.abs(q[i]-b[j][i])+Math.abs(q[i+1]-b[j][i+1])+Math.abs(q[i+2]-b[j][i+2])>9)c++;if(x>x0+3&&Math.abs(q[i]-q[i-12])+Math.abs(q[i+1]-q[i-11])+Math.abs(q[i+2]-q[i-10])>24)tex++;}});return c;};
+  let c=moved(),bad='';if(c>=4)return '';if(tex<6)return null;                       // pared lisa: ahí no hay nada que se vea moverse
+  if(good.two){good.two=0;c=moved();if(c>=4)bad='u';}if(!bad){good.w=0;c=moved();bad=c>=4?'v':'x'+c+'.'+tex+'.'+[f.cx/W,f.cy/H,f.rx/W,f.ry/H,f.sx,f.sy].map(v=>v.toFixed(2)).join('.');if(bad[0]==='x')good.w=good.two=1;}
+  report=(report?report+'-':'')+bad;return bad;
+}
 /* comprueba con el vídeo real que la zona de cuerpo sale bien y que la forma mueve algo. '' si todo va bien; si no, cambia al camino de reserva y dice cuál */
 function verify(s){
-  const Z=s.warps.filter(z=>Math.abs(z.sx-1)+Math.abs(z.sy-1)>.08);if(!Z.length||!s.src)return null;const z=Z[Z.length-1],ys=[-.4,0,.4].map(v=>(z.cy+v*z.ry)/H).filter(v=>v>.01&&v<.99);if(!ys.length)return null;
+  const f=s.warps.filter(z=>z.free&&Math.abs(z.sx-1)+Math.abs(z.sy-1)>.08).pop();if(f){const r=verifyFree(s,f);if(r!==null||!s.warps.some(z=>!z.free))return r;}
+  const Z=s.warps.filter(z=>!z.free&&Math.abs(z.sx-1)+Math.abs(z.sy-1)>.08);if(!Z.length||!s.src)return null;const z=Z[Z.length-1],ys=[-.4,0,.4].map(v=>(z.cy+v*z.ry)/H).filter(v=>v>.01&&v<.99);if(!ys.length)return null;
   const x0=(z.cx-z.rx*.9)/W,x1=(z.cx+z.rx*.9)/W,R=cpuMask(s,s.src);let n=0,bad='';const inside=[];
   if(!good.cpu&&s.recog>=.5&&lvl[1]===0){
     const G=rows(T.m,mw_,mh_,ys);let hit=0;
@@ -596,31 +618,46 @@ function verify(s){
     if(n>=8&&hit<n*.35){good.cpu=1;bad='m'+hit+'.'+n;}
   }else ys.forEach(y=>{for(let i=0;i<24;i++){const x=x0+(x1-x0)*(i+.5)/24;if(x>=0&&x<1&&R.o[Math.floor(y*R.h)*R.w+Math.floor(x*R.w)]>.8)n++;}});
   if(n<8)return null;
-  const key=1|(s.shade?2:0),moved=()=>{draw({...s,warps:[]});const a=rows(null,W,H,ys);draw(s);const b=rows(null,W,H,ys);let c=0;a.forEach((q,j)=>{for(let i=0;i<q.length;i+=4)if(Math.abs(q[i]-b[j][i])+Math.abs(q[i+1]-b[j][i+1])+Math.abs(q[i+2]-b[j][i+2])>9)c++;});return c;};
+  const key=1|(s.shade?2:0),moved=()=>{draw(freeOnly(s));const a=rows(null,W,H,ys);draw(s);const b=rows(null,W,H,ys);let c=0;a.forEach((q,j)=>{for(let i=0;i<q.length;i+=4)if(Math.abs(q[i]-b[j][i])+Math.abs(q[i+1]-b[j][i+1])+Math.abs(q[i+2]-b[j][i+2])>9)c++;});return c;};
   let c=moved();if(c<4&&lvl[key]===0){lvl[key]=lvl[1]=1;bad+='w'+c;c=moved();if(c<4&&bad==='w0'){lvl[key]=lvl[1]=0;bad='';return null;}}   // si ni el programa antiguo cambia nada, es una zona lisa
   if(bad)report=(report?report+'-':'')+bad;return bad;
 }
 /* nivel 0: versión a medida; 1: programa antiguo, probado en iPhone; 2: solo el vídeo */
-function paintTo(key,level,s,src){
-  const p=program(level===0?key:level===1?'old':0);gl.useProgram(p.o);bind([src||T.v,T.a,T.p,T.b1,T.b2,T.k,maskTex(s)]);uniforms(p.U,level===1&&s.recog>3.5?{...s,recog:0}:s,level===1);quad();
+function paintTo(key,level,s,src,m,k){
+  const p=program(level===0?key:level===1?'old':0);gl.useProgram(p.o);bind([src||T.v,T.a,T.p,T.b1,T.b2,k||T.k,m||maskTex(s)]);uniforms(p.U,level===1&&s.recog>3.5?{...s,recog:0}:s,level===1);quad();
+}
+const freeOnly=s=>({...s,warps:s.warps.filter(z=>z.free)}),heldOnly=s=>({...s,warps:s.warps.filter(z=>!z.free)});
+/* deforma una textura con las zonas libres y deja el resultado en otra */
+function bend(from,to,w,h,s){
+  gl.activeTexture(gl.TEXTURE0);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,to,0);gl.viewport(0,0,w,h);gl.bindTexture(gl.TEXTURE_2D,from);quad();
 }
 function draw(s){
-  const key=(s.warps.length||s.debug?1:0)|(s.shade?2:0);
+  const F=freeOnly(s),H2=heldOnly(s),key=(H2.warps.length||s.debug?1:0)|(s.shade?2:0),nf=F.warps.length;
+  // lo más común: solo zonas libres. Un paso, con el programa pequeño
+  if(nf&&!key){gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,H);
+    if(good.w){const p=program('w');gl.useProgram(p.o);bind([T.v]);uniforms(p.U,F);quad();}else paintTo(0,1,s);return;}
   if(s.mask&&good.k)silhouette(s.mask);
   if(key&1&&lvl[key]===0)maskPass(s);
+  let v=T.v,m=null,k=null,o=s;
+  if(nf&&good.w&&good.two&&lvl[key]===0){
+    // con músculos o con «Fondo quieto»: primero se deforman el vídeo y sus máscaras, y lo demás trabaja encima
+    if(big[0]!==W||big[1]!==H){big=[W,H];gl.activeTexture(gl.TEXTURE0);for(const [t,a,b] of [[T.w,W,H],[T.mw,mw_,mh_],[T.kw,kw,kh]]){gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,a,b,0,gl.RGBA,gl.UNSIGNED_BYTE,null);}}
+    const p=program('W');for(const u of [5,6]){gl.activeTexture(gl.TEXTURE0+u);gl.bindTexture(gl.TEXTURE_2D,null);}gl.useProgram(p.o);uniforms(p.U,F);gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+    bend(T.v,v=T.w,W,H);if(key&1)bend(maskTex(s),m=T.mw,mw_,mh_);if(s.mask&&good.k&&s.shade)bend(T.k,k=T.kw,kw,kh);gl.bindFramebuffer(gl.FRAMEBUFFER,null);o=H2;
+  }
   if(s.shade){
     gl.useProgram(bprog);gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,qw,qh);gl.activeTexture(gl.TEXTURE0);
-    const m=Math.min(W,H),a=m*.003,b=m*.0105;
-    blurPass(T.v,T.q0,a,0);blurPass(T.q0,T.b1,0,a);
+    const n=Math.min(W,H),a=n*.003,b=n*.0105;
+    blurPass(v,T.q0,a,0);blurPass(T.q0,T.b1,0,a);
     blurPass(T.b1,T.q0,b,0);blurPass(T.q0,T.b2,0,b);blurPass(T.b2,T.q0,b,0);blurPass(T.q0,T.b2,0,b);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   }
-  gl.viewport(0,0,W,H);paintTo(key,lvl[key],s);
+  gl.viewport(0,0,W,H);paintTo(key,nf&&o===s?mx(1,lvl[key]):lvl[key],o,v,m,k);
 }
 /* prueba cada programa con una imagen conocida, a pequeño tamaño, y elige para cada caso el mejor que de verdad dibuja.
    Devuelve '' si todo va bien, o un código con lo que ha fallado */
 async function check(){
-  const TW=48,TH=48,q=new Uint8Array(TW*TH*4),out=[],rest=()=>new Promise(r=>setTimeout(r,0));lvl=[0,0,0,0];good={k:1,m:1,cpu:0};while(gl.getError());
+  const TW=48,TH=48,q=new Uint8Array(TW*TH*4),out=[],rest=()=>new Promise(r=>setTimeout(r,0));lvl=[0,0,0,0];good={k:1,m:1,cpu:0,w:1,two:1};while(gl.getError());
   const z=new Uint8Array(16*16*4);for(let i=0;i<256;i++)z.set([150+(i*37%50),110+(i*53%40),90+(i*29%40),255],i*4);
   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,T.z);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,16,16,0,gl.RGBA,gl.UNSIGNED_BYTE,z);
   gl.bindTexture(gl.TEXTURE_2D,T.t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,TW,TH,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
@@ -639,6 +676,11 @@ async function check(){
   {const n=32,m=new Uint8Array(n*n);for(let y=8;y<24;y++)m.fill(255,y*n+8,y*n+24);const M={m,n,x:0,y:0,s:mx(W,H),id:-7},cx=mx(W,H)/2/W,cy=mx(W,H)/2/H,S2={...S0,recog:4,mask:{a:M,b:M,u:0},bones:[[W*.02,mn(cy,.6)*H,W*.98,mn(cy,.6)*H,mx(W,H)*.09]]},at=(q,x)=>q[0][Math.min(mw_-1,Math.floor(x*mw_))*4];
    const g=mn(cx,.6),yk=mn(cy,.6);let e='';try{for(const rc of[4,3]){S2.recog=rc;sid=[0,0];silhouette(S2.mask,T.z);maskPass(S2,T.z);const a=rows(T.m,mw_,mh_,[yk]),b=rows(T.m,mw_,mh_,[.03]);if(at(a,g)<200||at(b,g)>60)e+=rc+':'+at(a,g)+'.'+at(b,g)+' ';}}catch(x){e='c';}
    const q=gl.getError();if(e||q){good.cpu=1;out.push('Z'+e.trim().replace(/ /g,'_')+(q?'e'+q:''));}sid=[0,0];await rest();}
+  // zona libre: una rampa ensanchada al doble tiene que quedar con la mitad de pendiente
+  {const n=64,r=new Uint8Array(n*4);for(let i=0;i<n;i++)r.set([i*4,i*4,i*4,255],i*4);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,T.z);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,n,1,0,gl.RGBA,gl.UNSIGNED_BYTE,r);
+   const Z=[{cx:W/2,cy:H/2,rx:W*3,ry:H*3,ang:0,sx:2,sy:1,free:true}],px=x=>q[(24*TW+x)*4],e=[];
+   for(const [k,f] of [['w','W'],['two','T']]){shot(()=>{const p=program(k==='w'?'w':'W');gl.useProgram(p.o);bind([T.z]);uniforms(p.U,{...S0,warps:Z});quad();});const a=px(12),b=px(36);if(!near(a,96,14)||!near(b,160,14)){good[k]=0;e.push(f+a+'.'+b);}}
+   if(e.length)out.push(e.join('_'));gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,T.z);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,16,16,0,gl.RGBA,gl.UNSIGNED_BYTE,z);await rest();}
   maskPass(S0);gl.useProgram(bprog);gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,qw,qh);gl.activeTexture(gl.TEXTURE0);blurPass(T.z,T.b1,0,0);blurPass(T.z,T.b2,0,0);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   for(const k of[1,2,3]){
     const S1={...S0,warps:k&1?[zone]:[],muscles:k&2?[mus]:[],shade:!!(k&2)};let r=[];
@@ -734,5 +776,5 @@ function pick(pyr,g,isBody){
   const body=isBody?all.filter(p=>isBody(p.x,p.y)):all;
   const L=body.length>=14?body:all;L.sort((a,b)=>b.e-a.e);return L.slice(0,90);
 }
-return {verify,cover,check,safer,get report(){return report;},get errs(){return errs;},get levels(){return lvl.join('')+(good.k?'':'k')+(good.m?'':'m')+(good.cpu?'c':'');},peek,lost,fault,TPL,NW,NM,NP,PT,tile,init,size,upload,draw,buildAtlas,thumb,hero,pyramid,lk,robust,pick,app};
+return {verify,cover,check,safer,get report(){return report;},get errs(){return errs;},get levels(){return lvl.join('')+(good.k?'':'k')+(good.m?'':'m')+(good.cpu?'c':'')+(good.w?'':'w')+(good.two?'':'t');},peek,lost,fault,TPL,NW,NM,NP,PT,tile,init,size,upload,draw,buildAtlas,thumb,hero,pyramid,lk,robust,pick,app};
 })();
