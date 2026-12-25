@@ -1,5 +1,5 @@
 /* Primero la red (para recibir mejoras) y, sin conexión, la copia guardada */
-const C='cuerpo-v15',M='detector-1',F=['./','index.html','engine.js?v=15','hero.js?v=15','wait.js?v=15','foto.js?v=15','foto-ui.js?v=15','body.js?v=15','app.js?v=15','hero/relieve.webp?v=15','hero/piel.webp?v=15','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'];
+const C='cuerpo-v16',M='detector-1',F=['./','index.html','engine.js?v=16','hero.js?v=16','wait.js?v=16','foto.js?v=16','foto-ui.js?v=16','body.js?v=16','app.js?v=16','hero/relieve.webp?v=16','hero/piel.webp?v=16','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(F)).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C&&x!==M).map(x=>caches.delete(x)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch',e=>{

@@ -134,7 +134,7 @@ async function analyse(url,W,H,D,on){
       if(played){
         let ema=.06,stall=0;
         while(me===run&&!v.ended&&stall<2){
-          const mt=await new Promise(r=>{let dn=0;const f=x=>{if(!dn){dn=1;clearTimeout(to);r(x);}},to=setTimeout(()=>f(null),900);v.requestVideoFrameCallback((n,m)=>f(m.mediaTime));});
+          const mt=await new Promise(r=>{let dn=0;const f=x=>{if(!dn){dn=1;clearTimeout(to);r(x);}},to=setTimeout(()=>f(null),900);v.requestVideoFrameCallback((n,m)=>f(Math.abs(m.mediaTime-v.currentTime)>.35?v.currentTime:m.mediaTime));});
           if(mt==null){if(v.ended)break;stall++;v.play().catch(()=>{});continue;}stall=0;if(mt-last<step*.75)continue;
           const a=performance.now();if(!await take(mt))break;last=mt;ema=ema*.85+(performance.now()-a+16)/1000*.15;
           const r=cl(step/ema*.9,.5,2);if(Math.abs(r-v.playbackRate)>.15)v.playbackRate=r;

@@ -46,6 +46,8 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 <symbol id="i-hand" viewBox="0 0 24 24"><path d="M4 17c4 0 4-10 8-10s4 10 8 10"/><circle cx="4" cy="17" r="1.700"/><circle cx="12" cy="7" r="1.700"/><circle cx="20" cy="17" r="1.700"/></symbol>
 <symbol id="i-pin" viewBox="0 0 24 24"><rect x="5.500" y="10.500" width="13" height="9.500" rx="2.500"/><path d="M8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500"/></symbol>
 <symbol id="i-flip" viewBox="0 0 24 24"><path d="M12 3v18" stroke-dasharray="2.500 3"/><path d="M8.500 7.500v9L3.500 16.500ZM15.500 7.500v9l5 0Z"/></symbol>
+<symbol id="i-from" viewBox="0 0 24 24"><path d="M5 4.500v15M20 12H9.500M14 7.500 9.500 12l4.500 4.500"/></symbol>
+<symbol id="i-to" viewBox="0 0 24 24"><path d="M19 4.500v15M4 12h10.500M10 7.500l4.500 4.500-4.500 4.500"/></symbol>
 <symbol id="i-dup" viewBox="0 0 24 24"><rect x="8.500" y="8.500" width="11.500" height="11.500" rx="3"/><path d="M5.500 15.500A2 2 0 0 1 4 13.500V6.500A2.500 2.500 0 0 1 6.500 4h7a2 2 0 0 1 2 1.500"/></symbol>
 <symbol id="i-del" viewBox="0 0 24 24"><path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l.8 12a1.500 1.500 0 0 0 1.500 1.500h6.400a1.500 1.500 0 0 0 1.500-1.500l.8-12"/></symbol>
 <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12Z"/><circle cx="12" cy="12" r="2.800"/></symbol>
@@ -57,7 +59,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 </defs></svg>
 
 <style>
-.app{height:100%;display:grid;grid-template:auto minmax(0,1fr) auto auto auto auto/minmax(0,1fr);grid-template-areas:"top" "stage" "ctrl" "film" "panel" "tabs"}
+.app{height:100%;display:grid;grid-template:auto minmax(0,1fr) auto auto auto auto auto/minmax(0,1fr);grid-template-areas:"top" "stage" "ctrl" "film" "lane" "panel" "tabs"}
 .top{grid-area:top;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:calc(var(--st) + 6px) calc(14px + var(--sr)) 6px calc(14px + var(--sl))}
 .top .btn{display:grid;place-items:center;width:44px;height:44px;margin-left:-10px;border-radius:22px;color:var(--mute)}
 .top h1{font-size:16px;font-weight:600;margin:0;letter-spacing:-.01em}
@@ -110,6 +112,21 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 #head{top:-4px;bottom:-4px;width:3px;margin-left:-1.5px;border-radius:2px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.55)}
 #keys{inset:0}#keys i{bottom:-3px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 2px var(--bg)}
 #seek{position:absolute;inset:-4px 0;width:100%;height:calc(100% + 8px);opacity:0;margin:0;cursor:ew-resize;touch-action:none}
+/* lo que dura una zona: barra con dos asas, alineada con la tira del vídeo */
+.film:has(+.lane:not([hidden])){margin-bottom:7px}
+.lane{grid-area:lane;position:relative;height:30px;margin:0 calc(14px + var(--sr)) 10px calc(14px + var(--sl))}
+.lane::before{content:"";position:absolute;inset:0;border-radius:9px;background:var(--raise);opacity:.6}
+#bar{position:absolute;top:0;bottom:0;display:grid;place-items:center;border-radius:9px;background:rgba(255,107,78,.26);box-shadow:inset 0 0 0 2px var(--acc);touch-action:none;cursor:grab;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+#barT{font-size:13px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none;max-width:calc(100% - 40px);overflow:hidden}
+#bar button{position:absolute;top:-7px;bottom:-7px;width:calc(22px + min(24px,50%));touch-action:none;cursor:ew-resize}
+#gripA{left:-22px}#gripB{right:-22px}
+#bar button::before{content:"";position:absolute;top:7px;bottom:7px;width:15px;background:var(--acc)}
+#bar button::after{content:"";position:absolute;top:16px;bottom:16px;width:2px;border-radius:1px;background:#fff}
+#gripA::before{left:22px;border-radius:9px 0 0 9px}#gripA::after{left:29px}
+#gripB::before{right:22px;border-radius:0 9px 9px 0}#gripB::after{right:29px}
+#bar button:focus-visible{outline:2px solid var(--ink);outline-offset:-4px;border-radius:12px}
+#lines i{position:absolute;height:4px;margin-top:-2px;border-radius:2px;background:var(--acc);pointer-events:none}
+#head2{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;border-radius:1px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.45);pointer-events:none}
 .film:focus-within{outline:2px solid var(--ink);outline-offset:4px}
 </style>
   <div class="ctrl">
@@ -118,6 +135,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;strok
     <button id="cmp" title="Mantén pulsado para ver el original" aria-label="Mantén pulsado para ver el original"><svg><use href="#i-cmp"/></svg>Original</button>
   </div>
   <div class="film"><canvas id="film"></canvas><i id="keys"></i><i id="head"></i><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Posición del vídeo"></div>
+  <div class="lane" id="lane" hidden><div id="lines"></div><div id="bar" hidden><button id="gripA" data-k="a" role="slider" aria-label="Principio de la zona"></button><span id="barT"></span><button id="gripB" data-k="b" role="slider" aria-label="Final de la zona"></button></div><i id="head2"></i></div>
 <style>
 .panel{grid-area:panel;height:clamp(268px,35vh,320px);background:var(--panel);border-radius:22px 22px 0 0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:12px calc(16px + var(--sr)) 8px calc(16px + var(--sl))}
 .panel section{display:flex;flex-direction:column;gap:11px}
@@ -182,7 +200,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 .tabs .cur{color:var(--ink);font-weight:600}
 @media (max-height:700px) and (orientation:portrait){.panel{height:244px}.dial small{display:none}.film{height:34px}.tpl canvas{height:72px}.tabs button{min-height:46px}}
 @media (min-width:820px),(orientation:landscape) and (max-height:520px){
- .app{grid-template:auto auto minmax(0,1fr) auto auto/minmax(0,1fr) clamp(300px,34vw,400px);grid-template-areas:"top top" "stage tabs" "stage panel" "ctrl panel" "film panel"}
+ .app{grid-template:auto auto minmax(0,1fr) auto auto auto/minmax(0,1fr) clamp(300px,34vw,400px);grid-template-areas:"top top" "stage tabs" "stage panel" "ctrl panel" "film panel" "lane panel"}
  .panel{height:auto;border-radius:0}.tabs{border-top:0;border-radius:18px 0 0 0;padding-bottom:4px}
 }
 </style>
@@ -266,7 +284,7 @@ dialog .big{width:100%;margin-top:10px}
 #toFull,#fullX{position:absolute;width:44px;height:44px;border-radius:22px;background:rgba(28,28,31,.86);display:grid;place-items:center;z-index:3}
 #toFull{right:10px;bottom:8px}#fullX{display:none;left:calc(12px + var(--sl));top:calc(10px + var(--st))}
 #unzoom{right:auto;left:10px}
-.full .top,.full .panel,.full .tabs,.full #toFull,.full #unzoom,.full #chip,.full .pair{display:none}
+.full .top,.full .lane,.full .panel,.full .tabs,.full #toFull,.full #unzoom,.full #chip,.full .pair{display:none}
 .full #fullX{display:grid}
 .start #toFull{display:none}
 body:not(.full):not(.start) #toast{max-width:calc(100% - 128px)}
@@ -344,12 +362,12 @@ body:not(.full):not(.start) #toast{max-width:calc(100% - 128px)}
   <button id="export" class="big">Crear vídeo</button>
   <button id="expClose" class="big alt">Seguir editando</button>
 </dialog>
-<script src="engine.js?v=15"></script>
-<script src="hero.js?v=15"></script>
-<script src="wait.js?v=15"></script>
-<script src="foto.js?v=15"></script>
-<script src="body.js?v=15"></script>
-<script src="app.js?v=15"></script>
-<script src="foto-ui.js?v=15"></script>
+<script src="engine.js?v=16"></script>
+<script src="hero.js?v=16"></script>
+<script src="wait.js?v=16"></script>
+<script src="foto.js?v=16"></script>
+<script src="body.js?v=16"></script>
+<script src="app.js?v=16"></script>
+<script src="foto-ui.js?v=16"></script>
 </body>
 </html>
